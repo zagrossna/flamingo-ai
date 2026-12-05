@@ -27,14 +27,11 @@ async function toEnglish(id, token, prompt) {
     const r = await run(id, token, '@cf/meta/m2m100-1.2b', { text: head, source_lang: 'fa', target_lang: 'en' });
     const j = await r.json();
     const out = j && j.result && j.result.translated_text;
-    if (!out) lastTranslateError = `${r.status} ${JSON.stringify(j && (j.errors || j.result)).slice(0, 300)}`;
     return out ? out.trim() + tail : prompt;
-  } catch (e) {
-    lastTranslateError = String(e).slice(0, 300);
+  } catch {
     return prompt;
   }
 }
-let lastTranslateError = '';
 
 function send(res, status, body, headers = {}) {
   res.statusCode = status;
@@ -54,7 +51,6 @@ export default async function handler(req, res) {
   const steps = STEPS[q.get('model')] || STEPS.fast;
 
   try {
-    lastTranslateError = '';
     const english = (await toEnglish(id, token, prompt)).slice(0, 2048);
     const r = await run(id, token, '@cf/black-forest-labs/flux-1-schnell', { prompt: english, steps });
     const j = await r.json().catch(() => null);
@@ -66,7 +62,6 @@ export default async function handler(req, res) {
     return send(res, 200, Buffer.from(b64, 'base64'), {
       'Content-Type': 'image/jpeg',
       'X-Prompt': encodeURIComponent(english).slice(0, 1500), // what the model actually saw
-      'X-Translate-Error': encodeURIComponent(lastTranslateError),
       // browser and Vercel's CDN keep each image, so reopening it never regenerates it
       'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
     });
