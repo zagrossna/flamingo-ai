@@ -144,6 +144,12 @@ export function initScene(canvas) {
     b.dir = b.p.clone().sub(center).normalize();
     b.r1 = rnd(); b.r2 = rnd(); b.r3 = rnd();
     b.cur = b.p.clone();
+    b.o = 0; // this brick's own (lagging) share of the opening
+    b.ov = 0;
+    // idle breathing: every brick slides in and out on its own rhythm
+    b.amp = 0.035 + b.r1 * 0.075;
+    b.freq = 0.45 + b.r2 * 0.75;
+    b.phase = b.r3 * TAU;
   });
   const brickMesh = new THREE.InstancedMesh(
     new RoundedBoxGeometry(1, 1, 1, 2, 0.16),
@@ -217,7 +223,7 @@ export function initScene(canvas) {
   const crystalLabels = [
     mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl'),
     mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
-    mkLabel('▸ TYPE A PROMPT BELOW', 'tag br'),
+    mkLabel('▸ CLICK THE CRYSTAL', 'tag br'),
   ];
   const crystalAnchors = [new THREE.Vector3(-1.4, 1.9, 0), new THREE.Vector3(1.5, 1.4, 0), new THREE.Vector3(1.3, -1.7, 0)];
 
@@ -314,6 +320,30 @@ export function initScene(canvas) {
   const mouseS = new THREE.Vector2();
   addEventListener('pointermove', (e) => mouse.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1));
 
+  // crystals are clickable in stage 1
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let hoverCrystal = false, hoverS = 0;
+  let onCrystal = () => {};
+  const overUI = (el) => el && el.closest && el.closest('button, a, input, textarea, .gen-panel, .card, #lightbox');
+  function hitCrystal(e) {
+    if (current !== 1) return false;
+    ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObjects(crystals, false).length > 0;
+  }
+  addEventListener('pointermove', (e) => {
+    const h = !overUI(e.target) && hitCrystal(e);
+    if (h !== hoverCrystal) {
+      hoverCrystal = h;
+      document.body.classList.toggle('crystal-hover', h);
+    }
+  });
+  addEventListener('click', (e) => {
+    if (!overUI(e.target) && hitCrystal(e)) { kick = 1; onCrystal(); }
+  });
+  let kick = 0; // a little jolt when the crystal is clicked
+
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
     composer.setPixelRatio(renderer.getPixelRatio());
@@ -328,7 +358,11 @@ export function initScene(canvas) {
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clock = new THREE.Clock();
-  let sy = scrollY;
+  let sy = scrollY, sv = 0; // spring-smoothed scroll position and its velocity
+  let vel = 0; // smoothed scroll speed in screens/second (signed)
+  const camPos = new THREE.Vector3();
+  const camLook = new THREE.Vector3();
+  let camReady = false;
   let busy = 0, busyT = 0;
   let introStart = null, introP = 0;
   let current = -1;
@@ -341,8 +375,19 @@ export function initScene(canvas) {
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    sy += (scrollY - sy) * (reduce ? 1 : 0.09);
-    mouseS.lerp(mouse, 0.05);
+    if (reduce) sy = scrollY;
+    else {
+      // critically damped spring: no overshoot, but it carries momentum
+      const K = 38, D = 2 * Math.sqrt(K);
+      sv += ((scrollY - sy) * K - sv * D) * dt;
+      sy += sv * dt;
+      if (Math.abs(scrollY - sy) > innerHeight * 3) { sy = scrollY; sv = 0; } // jumps via nav links
+    }
+    vel += (clamp(sv / innerHeight, -4, 4) - vel) * (1 - Math.exp(-dt * 6));
+    const speed = Math.abs(vel);
+    kick *= Math.exp(-dt * 3);
+    hoverS += ((hoverCrystal ? 1 : 0) - hoverS) * (1 - Math.exp(-dt * 8));
+    mouseS.lerp(mouse, 1 - Math.exp(-dt * 3));
     busy += (busyT - busy) * 0.06;
     if (introStart !== null) introP = Math.min(1, (t - introStart) / 3.4);
     const intro = 1 - Math.pow(1 - introP, 3);
@@ -364,6 +409,7 @@ export function initScene(canvas) {
       scene.fog.density = stage === 0 ? 0.0125 : 0.03;
       scene.environmentIntensity = stage === 0 ? 0.25 : 1;
       document.body.dataset.stage = stage;
+      camReady = false; // a new stage is a new place: cut, don't drift there
     }
 
     // ----- per stage -----
@@ -371,11 +417,24 @@ export function initScene(canvas) {
     if (stage === 0) {
       const open = smoothstep(0.08, 0.5, local) * (1 - smoothstep(0.7, 0.86, local)) + busy * 0.25;
       const dive = smoothstep(0.78, 1, local);
+      const stiff = reduce ? 0 : 1;
       bricks.forEach((b, i) => {
-        const lift = open * (0.12 + b.r1 * 0.55);
+        // top rows react first, each brick on its own soft spring, so the
+        // dome peels open in a wave instead of all at once
+        const rowLag = clamp((ROWS - b.row) / ROWS, 0, 1);
+        const target = clamp(open * (1.15 - rowLag * 0.3) + speed * 0.05 * b.r1, 0, 1.3);
+        if (stiff) {
+          const k = 14 + b.r2 * 22;
+          b.ov += ((target - b.o) * k - b.ov * 2 * Math.sqrt(k) * 0.72) * dt; // slightly under-damped: a tiny settle
+          b.o += b.ov * dt;
+        } else b.o = target;
+        const o = b.o;
+        const idle = reduce ? 0 : Math.sin(t * b.freq + b.phase) * b.amp * (1 + speed * 1.5);
+        const lift = o * (0.12 + b.r1 * 0.55) + idle;
         b.cur.copy(b.p).addScaledVector(b.dir, lift);
-        b.cur.y += open * (b.r2 * 0.25 + Math.sin(t * 0.8 + b.r3 * 6) * 0.05);
-        eTmp.set(open * (b.r1 - 0.5) * 0.45, open * (b.r2 - 0.5) * 0.45, open * (b.r3 - 0.5) * 0.45);
+        b.cur.y += o * (b.r2 * 0.25) + idle * 0.6;
+        const wob = reduce ? 0 : Math.sin(t * b.freq * 0.7 + b.phase * 1.7) * 0.035;
+        eTmp.set(o * (b.r1 - 0.5) * 0.45 + wob, o * (b.r2 - 0.5) * 0.45, o * (b.r3 - 0.5) * 0.45 - wob);
         qTmp.copy(b.q).multiply(new THREE.Quaternion().setFromEuler(eTmp));
         brickMesh.setMatrixAt(i, m4.compose(b.cur, qTmp, b.s));
       });
@@ -412,11 +471,21 @@ export function initScene(canvas) {
 
     if (stage === 1) {
       crystals.forEach((c, i) => {
-        c.rotation.y = t * (0.12 + i * 0.05) * (1 + busy * 5);
-        c.rotation.x = Math.sin(t * 0.3 + i) * 0.15;
-        c.position.y = c.userData.base.y + Math.sin(t * 0.7 + i * 2) * 0.25;
+        const u = c.userData;
+        u.spin = (u.spin || 0) + dt * (0.12 + i * 0.05) * (1 + busy * 5 + speed * 3 + kick * 10);
+        c.rotation.y = u.spin;
+        // scrolling tips the crystals like objects floating in water
+        u.tilt = (u.tilt || 0) + (vel * (0.35 - i * 0.08) - (u.tilt || 0)) * (1 - Math.exp(-dt * 2.5));
+        c.rotation.x = Math.sin(t * 0.3 + i) * 0.15 + u.tilt;
+        c.rotation.z = Math.sin(t * 0.23 + i * 3) * 0.06 - u.tilt * 0.4;
+        c.position.y = u.base.y + Math.sin(t * 0.7 + i * 2) * 0.25 - u.tilt * (1.2 + i * 0.6);
+        c.position.x = u.base.x + Math.sin(t * 0.4 + i * 5) * 0.12;
+        if (i === 0) {
+          const s = 1 + hoverS * 0.06 + Math.sin(t * 9) * kick * 0.05;
+          c.scale.set(1.5 * s, 2.1 * s, 1.3 * s);
+        }
       });
-      crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1);
+      crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1) + hoverS * 0.12 + kick * 0.5;
       const ang = -0.25 + local * 0.6;
       const dist = lerp(10, 8.2, local);
       pos.set(Math.sin(ang) * dist, 0.4 + local * 0.8, Math.cos(ang) * dist);
@@ -425,7 +494,12 @@ export function initScene(canvas) {
     } else crystalLabels.forEach((el) => (el.style.opacity = 0));
 
     if (stage === 2) {
-      rings.forEach((r) => (r.rotation.z += dt * r.userData.spin * (1 + busy * 4)));
+      rings.forEach((r, i) => {
+        r.rotation.z += dt * r.userData.spin * (1 + busy * 4 + speed * 6);
+        // rings sway slightly off-axis, more when you scroll fast
+        r.position.x = Math.sin(t * 0.35 + i * 1.3) * (0.15 + speed * 0.35);
+        r.position.y = Math.cos(t * 0.3 + i * 0.9) * (0.12 + speed * 0.3);
+      });
       core.material.color.setScalar(4 + busy * 4 + Math.sin(t * 2) * 0.6);
       pos.set(0, 0, lerp(10, coreZ + 9, smoothstep(0, 1, local)));
       look.set(0, 0, pos.z - 12);
@@ -433,7 +507,8 @@ export function initScene(canvas) {
     } else tunnelLabel.style.opacity = 0;
 
     if (stage === 3) {
-      figure.rotation.y = t * 0.25;
+      figure.userData.spin = (figure.userData.spin || 0) + dt * (0.25 + vel * 1.5);
+      figure.rotation.y = figure.userData.spin;
       figure.position.y = 1.6 + Math.sin(t) * 0.12;
       figure.material.size = 0.05 + busy * 0.03;
       const ang = 0.4 + local * 1.1 + t * 0.03;
@@ -444,10 +519,19 @@ export function initScene(canvas) {
     // glitch at section boundaries
     rgb.uniforms.amount.value = g * 0.018;
     rgb.uniforms.angle.value = t * 3;
-    pos.x += mouseS.x * 0.5 + (g ? (Math.random() - 0.5) * g * 0.3 : 0);
+    pos.x += mouseS.x * 0.5;
     pos.y += -mouseS.y * 0.35;
-    camera.position.copy(pos);
-    camera.lookAt(look);
+    // the camera follows its target with a little weight instead of being glued to it
+    if (!camReady || reduce) { camPos.copy(pos); camLook.copy(look); camReady = true; }
+    else {
+      const f = 1 - Math.exp(-dt * 5);
+      camPos.lerp(pos, f);
+      camLook.lerp(look, f);
+    }
+    camera.position.copy(camPos);
+    if (g) camera.position.x += (Math.random() - 0.5) * g * 0.3;
+    camera.lookAt(camLook);
+    camera.rotateZ(clamp(-vel * 0.025, -0.05, 0.05)); // a hint of bank while moving
     document.documentElement.style.setProperty('--flash', (g * 0.55).toFixed(3));
 
     // snow
@@ -476,6 +560,7 @@ export function initScene(canvas) {
 
   return {
     setBusy(v) { busyT = v ? 1 : 0; },
+    onCrystal(fn) { onCrystal = fn; },
     intro() {
       if (reduce) introP = 1;
       else introStart = clock.elapsedTime;

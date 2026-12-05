@@ -181,7 +181,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
   frame.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
   img.classList.remove('ready');
   meta.textContent = `SEED ${seed} · ${ratio.id} · ${state.model.toUpperCase()}`;
-  result.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  requestAnimationFrame(() => panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' }));
 
   const loader = new Image();
   loader.onload = () => {
@@ -258,7 +258,7 @@ GALLERY.forEach(({ p }, i) => {
   c.onclick = () => {
     promptEl.value = p;
     $('create').scrollIntoView({ behavior: 'smooth' });
-    promptEl.focus({ preventScroll: true });
+    setTimeout(openPanel, 700);
   };
   $('gallery-grid').appendChild(c);
 });
@@ -293,23 +293,48 @@ function openLightbox(url, prompt) {
 lb.onclick = () => lb.classList.add('hidden');
 document.addEventListener('keydown', (e) => e.key === 'Escape' && lb.classList.add('hidden'));
 
-// ---------- final-stage link carousel ----------
-const LINKS = [
-  { name: 'GitHub', url: 'https://github.com/zagrossna/flamingo-ai' },
-  { name: 'Three.js', url: 'https://threejs.org/' },
-  { name: 'Pollinations', url: 'https://pollinations.ai/' },
-  { name: 'Vercel', url: 'https://vercel.com/' },
+// ---------- generator panel: opens when the crystal is clicked ----------
+const panel = document.querySelector('.gen-panel');
+function openPanel() {
+  if (document.body.classList.contains('gen-open')) return;
+  document.body.classList.add('gen-open');
+  sound.chime();
+  setTimeout(() => promptEl.focus({ preventScroll: true }), 350);
+}
+function closePanel() { document.body.classList.remove('gen-open'); }
+scene.onCrystal(openPanel);
+$('gen-close').onclick = closePanel;
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closePanel());
+// the panel belongs to the crystal stage: leaving it closes the panel
+new MutationObserver(() => { if (document.body.dataset.stage !== '1') closePanel(); })
+  .observe(document.body, { attributes: true, attributeFilter: ['data-stage'] });
+
+// ---------- final stage: social links ----------
+// Replace the handles/urls below with your own accounts.
+const SOCIALS = [
+  { name: 'X / Twitter', handle: '@your_handle', url: 'https://x.com/your_handle' },
+  { name: 'Instagram', handle: '@your_handle', url: 'https://instagram.com/your_handle' },
+  { name: 'Telegram', handle: '@your_handle', url: 'https://t.me/your_handle' },
+  { name: 'LinkedIn', handle: 'in/your_handle', url: 'https://linkedin.com/in/your_handle' },
+  { name: 'GitHub', handle: '@zagrossna', url: 'https://github.com/zagrossna' },
 ];
 let car = 0;
 function renderCarousel() {
-  const n = LINKS.length;
-  const cur = LINKS[car];
+  const n = SOCIALS.length;
+  const cur = SOCIALS[car];
   const a = $('car-link');
   a.href = cur.url;
-  scramble(a.querySelector('span'), cur.name);
-  $('car-left').textContent = LINKS[(car + n - 1) % n].name;
-  $('car-right').textContent = LINKS[(car + 1) % n].name;
+  scramble(a.querySelector('.car-name'), cur.name);
+  scramble($('car-handle'), cur.handle);
+  $('car-left').textContent = SOCIALS[(car + n - 1) % n].name;
+  $('car-right').textContent = SOCIALS[(car + 1) % n].name;
 }
-$('car-prev').onclick = () => { car = (car + LINKS.length - 1) % LINKS.length; renderCarousel(); sound.click(); };
-$('car-next').onclick = () => { car = (car + 1) % LINKS.length; renderCarousel(); sound.click(); };
+const step = (d) => { car = (car + d + SOCIALS.length) % SOCIALS.length; renderCarousel(); sound.click(); };
+$('car-prev').onclick = () => step(-1);
+$('car-next').onclick = () => step(1);
+document.addEventListener('keydown', (e) => {
+  if (document.body.dataset.stage !== '3') return;
+  if (e.key === 'ArrowLeft') step(-1);
+  if (e.key === 'ArrowRight') step(1);
+});
 renderCarousel();

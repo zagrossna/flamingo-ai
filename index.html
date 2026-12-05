@@ -61,62 +61,71 @@
     <!-- 00: igloo (scroll space only, the scene does the work) -->
     <section id="intro" class="sec sec-intro"></section>
 
-    <!-- 01: generator -->
+    <!-- 01: generator (scroll space; the panel opens from the crystal) -->
     <section id="create" class="sec sec-create">
-      <div class="console">
-        <div class="console-head" dir="ltr">
-          <span>PORTFOLIO_01 / GENERATOR</span>
-          <span class="status" id="status">● IDLE</span>
-        </div>
-        <form id="form">
-          <textarea id="prompt" rows="3" dir="ltr" placeholder="a lone research station on a glacier, fog, cinematic light..." required></textarea>
-          <div class="opts" dir="ltr">
-            <div class="opt"><label>STYLE</label><div id="styles" class="chips"></div></div>
-            <div class="opt"><label>RATIO</label><div id="ratios" class="chips"></div></div>
-            <div class="opt"><label>MODEL</label><div id="models" class="chips"></div></div>
-          </div>
-          <div class="actions">
-            <button type="submit" id="go" class="btn primary"><span class="label">بساز</span><span class="spinner"></span></button>
-            <button type="button" id="surprise" class="btn ghost">تصادفی ⟲</button>
-          </div>
-        </form>
-      </div>
-
-      <div id="result" class="result hidden">
-        <div class="frame">
-          <img id="result-img" alt="" />
-          <div class="scan"></div>
-          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
-        </div>
-        <div class="result-bar" dir="ltr">
-          <code id="result-meta"></code>
-          <div>
-            <button id="again" class="btn ghost">↻ AGAIN</button>
-            <a id="download" class="btn ghost" target="_blank" rel="noopener">↓ OPEN</a>
-          </div>
-        </div>
-      </div>
+      <p class="crystal-hint" dir="ltr"><span data-scramble>▸ Click the crystal to create</span></p>
     </section>
 
     <!-- 02: archive -->
     <section id="history" class="sec sec-list">
       <h2 dir="ltr"><span>////// 02</span> Archive</h2>
       <div id="history-grid" class="grid"></div>
-      <p id="history-empty" class="empty">هنوز چیزی نساختی. برگرد بالا و اولین پرامپتت رو بنویس.</p>
+      <p id="history-empty" class="empty">هنوز چیزی نساختی. روی کریستال کلیک کن و اولین پرامپتت رو بنویس.</p>
+      <h2 dir="ltr" class="sub"><span>////// 02.b</span> Samples</h2>
+      <div id="gallery-grid" class="grid"></div>
     </section>
 
-    <!-- 03: samples -->
-    <section id="gallery" class="sec sec-list sec-last">
-      <h2 dir="ltr"><span>////// 03</span> Samples</h2>
-      <div id="gallery-grid" class="grid"></div>
+    <!-- 03: socials -->
+    <section id="gallery" class="sec sec-social sec-last">
+      <div class="social-intro" dir="ltr">
+        <h2><span>////// 04</span> Connect</h2>
+        <p>Follow the project and the person behind it.<br />Pick a channel below — use ← → or click.</p>
+      </div>
       <div class="spacer"></div>
     </section>
   </main>
 
+  <div class="gen-panel" role="dialog" aria-label="generator">
+    <button class="gen-close" id="gen-close" aria-label="close">✕</button>
+    <div class="console">
+      <div class="console-head" dir="ltr">
+        <span>PORTFOLIO_01 / GENERATOR</span>
+        <span class="status" id="status">● IDLE</span>
+      </div>
+      <form id="form">
+        <textarea id="prompt" rows="3" dir="ltr" placeholder="a lone research station on a glacier, fog, cinematic light..." required></textarea>
+        <div class="opts" dir="ltr">
+          <div class="opt"><label>STYLE</label><div id="styles" class="chips"></div></div>
+          <div class="opt"><label>RATIO</label><div id="ratios" class="chips"></div></div>
+          <div class="opt"><label>MODEL</label><div id="models" class="chips"></div></div>
+        </div>
+        <div class="actions">
+          <button type="submit" id="go" class="btn primary"><span class="label">بساز</span><span class="spinner"></span></button>
+          <button type="button" id="surprise" class="btn ghost">تصادفی ⟲</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="result" class="result hidden">
+      <div class="frame">
+        <img id="result-img" alt="" />
+        <div class="scan"></div>
+        <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+      </div>
+      <div class="result-bar" dir="ltr">
+        <code id="result-meta"></code>
+        <div>
+          <button id="again" class="btn ghost">↻ AGAIN</button>
+          <a id="download" class="btn ghost" target="_blank" rel="noopener">↓ OPEN</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="carousel" dir="ltr">
     <button id="car-prev" aria-label="previous">←</button>
     <span class="car-side" id="car-left"></span>
-    <a id="car-link" class="bracket" target="_blank" rel="noopener"><i></i><i></i><i></i><i></i><span></span></a>
+    <a id="car-link" class="bracket" target="_blank" rel="noopener"><i></i><i></i><i></i><i></i><span class="car-name"></span><small id="car-handle"></small></a>
     <span class="car-side" id="car-right"></span>
     <button id="car-next" aria-label="next">→</button>
   </div>
