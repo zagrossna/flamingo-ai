@@ -8,6 +8,31 @@
 
 const STEPS = { fast: 4, hq: 8 }; // 8 is the model's maximum and the sharpest
 
+const run = (id, token, model, body) => fetch(`https://api.cloudflare.com/client/v4/accounts/${id}/ai/run/${model}`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+// FLUX only understands English: Persian (or any Arabic-script) prompts are translated
+// first with Cloudflare's own translator. Latin-script styles appended by the UI
+// (", cinematic, ...") are kept as they are. If translation fails, the original is used.
+const NON_LATIN = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+async function toEnglish(id, token, prompt) {
+  if (!NON_LATIN.test(prompt)) return prompt;
+  const cut = prompt.search(/,\s*[A-Za-z]/);
+  const head = cut > 0 ? prompt.slice(0, cut) : prompt;
+  const tail = cut > 0 ? prompt.slice(cut) : '';
+  try {
+    const r = await run(id, token, '@cf/meta/m2m100-1.2b', { text: head, source_lang: 'persian', target_lang: 'english' });
+    const j = await r.json();
+    const out = j && j.result && j.result.translated_text;
+    return out ? out.trim() + tail : prompt;
+  } catch {
+    return prompt;
+  }
+}
+
 function send(res, status, body, headers = {}) {
   res.statusCode = status;
   for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
@@ -26,11 +51,8 @@ export default async function handler(req, res) {
   const steps = STEPS[q.get('model')] || STEPS.fast;
 
   try {
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${id}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, steps }),
-    });
+    const english = (await toEnglish(id, token, prompt)).slice(0, 2048);
+    const r = await run(id, token, '@cf/black-forest-labs/flux-1-schnell', { prompt: english, steps });
     const j = await r.json().catch(() => null);
     const b64 = j && j.result && j.result.image;
     if (!r.ok || !b64) {
