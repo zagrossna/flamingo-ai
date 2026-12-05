@@ -52,10 +52,19 @@ export default async function handler(req, res) {
 
   try {
     const english = (await toEnglish(id, token, prompt)).slice(0, 2048);
-    const r = await run(id, token, '@cf/black-forest-labs/flux-1-schnell', { prompt: english, steps });
-    const j = await r.json().catch(() => null);
-    const b64 = j && j.result && j.result.image;
+    // Cloudflare occasionally answers "capacity exceeded" or a 5xx for a moment: try up to 3 times
+    let r, b64, detail;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((ok) => setTimeout(ok, 700 * attempt));
+      r = await run(id, token, '@cf/black-forest-labs/flux-1-schnell', { prompt: english, steps });
+      const j = await r.json().catch(() => null);
+      b64 = j && j.result && j.result.image;
+      if (r.ok && b64) break;
+      detail = j && j.errors;
+      if (r.status === 400 || r.status === 401 || r.status === 403) break; // retrying won't help
+    }
     if (!r.ok || !b64) {
+      console.error('flux failed', r.status, JSON.stringify(detail || '').slice(0, 300));
       const busy = r.status === 429;
       return json(res, busy ? 429 : 502, { error: busy ? 'busy' : 'upstream_error', status: r.status });
     }
@@ -65,7 +74,8 @@ export default async function handler(req, res) {
       // browser and Vercel's CDN keep each image, so reopening it never regenerates it
       'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
     });
-  } catch {
+  } catch (e) {
+    console.error('image handler failed', e);
     return json(res, 502, { error: 'fetch_failed' });
   }
 }

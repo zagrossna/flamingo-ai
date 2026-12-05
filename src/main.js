@@ -237,17 +237,21 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
 
   const loader = new Image();
   loader.onload = () => {
-    img.src = url;
+    const done = loader.src; // the URL that actually succeeded (may be the retry)
+    img.src = done;
     img.alt = raw;
     img.classList.add('ready');
     frame.classList.add('done');
-    dl.href = url;
+    dl.href = done;
     setStatus('done', false);
     sound.chime();
     finish();
-    addHistory({ prompt: raw, url, seed });
+    addHistory({ prompt: raw, url: done, seed });
   };
+  let tries = 0;
   loader.onerror = () => {
+    // one quiet retry (the server already retries Cloudflare); a fresh query string skips any cached failure
+    if (tries++ < 1) { loader.src = url + '&retry=' + tries; return; }
     frame.classList.add('done');
     setStatus('error', false);
     meta.textContent = T('errorMsg');
