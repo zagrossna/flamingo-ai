@@ -413,12 +413,13 @@ applyLang();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const root = document.documentElement;
   root.style.scrollBehavior = 'auto';
-  let target = scrollY, cur = scrollY, running = false, last = 0, ease = 7;
+  let target = scrollY, cur = scrollY, running = false, last = 0, ease = 7, touching = false, touchIdle = 0;
   const max = () => root.scrollHeight - innerHeight;
   const clampY = (y) => Math.max(0, Math.min(max(), y));
   const skip = (el) => el && el.closest && el.closest('.gen-panel.open, #lightbox:not(.hidden), textarea, input');
 
   function frame(now) {
+    if (touching) { running = false; last = 0; return; } // a finger always wins over the glide
     const dt = Math.min((now - (last || now)) / 1000, 0.05);
     last = now;
     cur += (target - cur) * (1 - Math.exp(-dt * ease));
@@ -462,9 +463,18 @@ applyLang();
     step(Math.max(-240, Math.min(240, e.deltaY * unit)));
   }, { passive: false });
 
+  // phones: native touch scrolling, then a gentle settle onto a nearby crystal
+  addEventListener('touchstart', () => { touching = true; clearTimeout(touchIdle); }, { passive: true });
+  addEventListener('touchend', () => { touching = false; }, { passive: true });
+  addEventListener('touchcancel', () => { touching = false; }, { passive: true });
+
   // scrollbar drags, touch and anything else outside our loop: adopt the new position
   addEventListener('scroll', () => {
     if (Math.abs(scrollY - cur) > 3) { cur = target = scrollY; }
+    if (!touching && !running) {
+      clearTimeout(touchIdle);
+      touchIdle = setTimeout(() => { if (!touching) { cur = target = scrollY; settle(); } }, 160);
+    }
   }, { passive: true });
 
   addEventListener('keydown', (e) => {
