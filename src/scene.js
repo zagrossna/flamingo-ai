@@ -740,7 +740,7 @@ export function initScene(canvas) {
     if (reduce) sy = scrollY;
     else {
       // critically damped spring: no overshoot, but it carries momentum
-      const K = 38, D = 2 * Math.sqrt(K);
+      const K = 110, D = 2 * Math.sqrt(K);
       sv += ((scrollY - sy) * K - sv * D) * dt;
       sy += sv * dt;
       if (Math.abs(scrollY - sy) > innerHeight * 3) { sy = scrollY; sv = 0; } // jumps via nav links

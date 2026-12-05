@@ -405,3 +405,61 @@ document.addEventListener('keydown', (e) => {
 renderCarousel();
 langHooks.push(renderCarousel);
 applyLang();
+
+// ---------- smooth, inertial page scrolling ----------
+// The wheel moves a target; the page glides toward it every frame, so a mouse
+// wheel feels like a trackpad and the scene never sees a hard step.
+(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const root = document.documentElement;
+  root.style.scrollBehavior = 'auto';
+  let target = scrollY, cur = scrollY, running = false, last = 0, ease = 7;
+  const max = () => root.scrollHeight - innerHeight;
+  const clampY = (y) => Math.max(0, Math.min(max(), y));
+  const skip = (el) => el && el.closest && el.closest('.gen-panel.open, #lightbox:not(.hidden), textarea, input');
+
+  function frame(now) {
+    const dt = Math.min((now - (last || now)) / 1000, 0.05);
+    last = now;
+    cur += (target - cur) * (1 - Math.exp(-dt * ease));
+    if (Math.abs(target - cur) < 0.4) cur = target;
+    scrollTo(0, cur);
+    if (cur !== target) requestAnimationFrame(frame);
+    else { running = false; last = 0; }
+  }
+  function go(y, k = 7) {
+    target = clampY(y); ease = k;
+    if (!running) { running = true; cur = scrollY; requestAnimationFrame(frame); }
+  }
+
+  addEventListener('wheel', (e) => {
+    if (e.ctrlKey || skip(e.target)) return;
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+    go(target + Math.max(-240, Math.min(240, e.deltaY * unit)));
+  }, { passive: false });
+
+  // scrollbar drags, touch and anything else outside our loop: adopt the new position
+  addEventListener('scroll', () => {
+    if (Math.abs(scrollY - cur) > 3) { cur = target = scrollY; }
+  }, { passive: true });
+
+  addEventListener('keydown', (e) => {
+    if (skip(document.activeElement) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const h = innerHeight;
+    const step = { ArrowDown: 120, ArrowUp: -120, PageDown: h * 0.9, PageUp: -h * 0.9, ' ': e.shiftKey ? -h * 0.9 : h * 0.9 }[e.key];
+    if (e.key === 'Home') { e.preventDefault(); go(0, 4); }
+    else if (e.key === 'End') { e.preventDefault(); go(max(), 4); }
+    else if (step !== undefined) { e.preventDefault(); go(target + step); }
+  });
+
+  // in-page links (logo, stage dots) glide instead of jumping
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (!a) return;
+    const el = document.querySelector(a.getAttribute('href'));
+    if (!el) return;
+    e.preventDefault();
+    go(el.offsetTop, 3.5);
+  });
+})();
