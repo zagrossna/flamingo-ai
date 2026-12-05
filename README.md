@@ -2,18 +2,18 @@
 
 سایت تولید تصویر با پرامپت، با صحنه‌ی سه‌بعدی یخی ساخته‌شده با [three.js](https://threejs.org/).
 
-- تولید تصویر از متن (از طریق Pollinations، با کلید API سمت سرور)
-- انتخاب سبک، ابعاد و مدل
+- تولید تصویر از متن با Cloudflare Workers AI (مدل FLUX.1 schnell، توکن سمت سرور)
+- انتخاب سبک و کیفیت (سریع ۴ مرحله / باکیفیت ۸ مرحله)، خروجی ۱۰۲۴×۱۰۲۴
 - تاریخچه‌ی تصاویر ساخته‌شده (در مرورگر)
 - دوربین سه‌بعدی که با اسکرول حرکت می‌کند
 
 ## کلید API (لازم)
 
-1. یک کلید مخفی (`sk_...`) از https://enter.pollinations.ai/keys بگیرید.
-2. **Vercel:** Project → Settings → Environment Variables → `POLLINATIONS_KEY` = کلید → Redeploy.
-3. **لوکال:** فایل `.env` بسازید (از روی `.env.example`) و کلید را داخلش بگذارید.
+1. داشبورد Cloudflare → **AI → Workers AI → REST API**: مقدار **Account ID** را بردارید و یک **Workers AI API Token** بسازید.
+2. **Vercel:** Project → Settings → Environment Variables → `CF_ACCOUNT_ID` و `CF_API_TOKEN` → Redeploy.
+3. **لوکال:** فایل `.env` بسازید (از روی `.env.example`) و مقدارها را داخلش بگذارید.
 
-بدون کلید، سایت از endpoint رایگان و ناشناس استفاده می‌کند که معمولاً شلوغ است یا رد می‌کند.
+سهمیه‌ی رایگان روزانه‌ی Workers AI برای حدود ۱۰۰ تا ۱۷۰ تصویر در روز کافی است.
 
 ## اجرا
 

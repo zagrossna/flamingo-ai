@@ -14,8 +14,8 @@ const I18N = {
     hintArchive: '▸ Click the crystal to open your archive',
     genHead: 'PORTFOLIO_01 / GENERATOR',
     placeholder: 'a lone research station on a glacier, fog, cinematic light...',
-    optStyle: 'STYLE', optRatio: 'RATIO', optModel: 'MODEL',
-    go: 'Create', surprise: 'Random ⟲', again: '↻ AGAIN', open: '↓ OPEN', secs: '{n}s',
+    optStyle: 'STYLE', optModel: 'MODEL',
+    go: 'Create', surprise: 'Random ⟲', again: '↻ AGAIN', open: '↓ OPEN',
     idle: '● IDLE', rendering: '● RENDERING', done: '● DONE', error: '● ERROR',
     errorMsg: 'The image service is busy or did not answer — try again in a moment.',
     archiveHead: 'ARCHIVE_02 / YOUR IMAGES',
@@ -25,7 +25,7 @@ const I18N = {
     lblGen: 'GENERATOR_01<br>PROMPT → IMAGE', lblCreate: '▸ CLICK TO CREATE',
     lblArchive: 'ARCHIVE_02<br>YOUR IMAGES', lblOpen: '▸ CLICK TO OPEN',
     s_none: 'raw', s_photo: 'photo', s_anime: 'anime', s_3d: '3d', s_ice: 'frozen', s_neon: 'neon', s_oil: 'oil',
-    m_fast: 'fast', m_flux: 'flux',
+    m_fast: 'fast', m_hq: 'high quality',
     instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', youtube: 'YouTube',
   },
   fa: {
@@ -37,8 +37,8 @@ const I18N = {
     hintArchive: '▸ روی کریستال کلیک کن تا آرشیوت باز بشه',
     genHead: 'ساخت تصویر',
     placeholder: 'یه ایستگاه تحقیقاتی تنها روی یخچال، مه، نور سینمایی...',
-    optStyle: 'سبک', optRatio: 'نسبت', optModel: 'مدل',
-    go: 'بساز', surprise: 'تصادفی ⟲', again: '↻ دوباره', open: '↓ باز کردن', secs: '{n} ثانیه',
+    optStyle: 'سبک', optModel: 'مدل',
+    go: 'بساز', surprise: 'تصادفی ⟲', again: '↻ دوباره', open: '↓ باز کردن',
     idle: '● آماده', rendering: '● در حال ساخت', done: '● ساخته شد', error: '● خطا',
     errorMsg: 'سرویس تصویر الان شلوغه یا جواب نداد — کمی بعد دوباره امتحان کن.',
     archiveHead: 'آرشیو / عکس‌های تو',
@@ -48,7 +48,7 @@ const I18N = {
     lblGen: 'سازنده<br>متن ← تصویر', lblCreate: '▸ برای ساخت کلیک کن',
     lblArchive: 'آرشیو<br>عکس‌های تو', lblOpen: '▸ برای باز کردن کلیک کن',
     s_none: 'خام', s_photo: 'عکس', s_anime: 'انیمه', s_3d: 'سه‌بعدی', s_ice: 'یخی', s_neon: 'نئون', s_oil: 'رنگ روغن',
-    m_fast: 'سریع', m_flux: 'فلاکس',
+    m_fast: 'سریع', m_hq: 'باکیفیت',
     instagram: 'اینستاگرام', facebook: 'فیسبوک', x: 'ایکس / توییتر', youtube: 'یوتیوب',
   },
 };
@@ -145,13 +145,8 @@ const STYLES = [
   { id: 'neon', label: 'neon', suffix: ', synthwave, neon pink glow, retro futuristic' },
   { id: 'oil', label: 'oil', suffix: ', oil painting, thick brush strokes' },
 ];
-const RATIOS = [
-  { id: '1:1', w: 1024, h: 1024 },
-  { id: '16:9', w: 1344, h: 768 },
-  { id: '9:16', w: 768, h: 1344 },
-  { id: '4:3', w: 1152, h: 864 },
-];
-const MODELS = [{ id: 'fast' }, { id: 'flux' }];
+// Cloudflare FLUX.1 schnell: always 1024×1024; 'fast' = 4 steps, 'hq' = 8 steps
+const MODELS = [{ id: 'fast' }, { id: 'hq' }];
 
 const RANDOM_PROMPTS = [
   'a lone research station on a glacier, fog, cinematic light',
@@ -165,16 +160,12 @@ const RANDOM_PROMPTS = [
 ];
 
 
-const state = { style: 'none', ratio: '1:1', model: 'fast', keyed: false, history: loadHistory() };
+const state = { style: 'none', model: 'fast', history: loadHistory() };
 
-// All generation goes through our own /api/image (Vercel function) so the API key stays server-side.
-function buildUrl({ prompt, w, h, seed, model }) {
-  return '/api/image?' + new URLSearchParams({ prompt, w, h, seed, model });
+// All generation goes through our own /api/image (Vercel function → Cloudflare) so the token stays server-side.
+function buildUrl({ prompt, seed, model }) {
+  return '/api/image?' + new URLSearchParams({ prompt, seed, model });
 }
-fetch('/api/image?status=1')
-  .then((r) => r.json())
-  .then((s) => { state.keyed = !!s.keyed; })
-  .catch(() => {});
 
 // ---------- text scramble ----------
 const GLYPHS = '!<>-_\\/[]{}—=+*^?#01';
@@ -214,7 +205,6 @@ function renderChips(el, items, key, labelFn = (i) => i.id) {
 }
 function renderAllChips() {
   renderChips(document.getElementById('styles'), STYLES, 'style', (s) => T('s_' + s.id));
-  renderChips(document.getElementById('ratios'), RATIOS, 'ratio');
   renderChips(document.getElementById('models'), MODELS, 'model', (m) => T('m_' + m.id));
 }
 langHooks.push(renderAllChips, setSoundUi);
@@ -241,10 +231,9 @@ langHooks.push(() => scramble(statusEl, T(statusKey)));
 function generate(seed = Math.floor(Math.random() * 1e9)) {
   const raw = promptEl.value.trim();
   if (!raw) return promptEl.focus();
-  if (Date.now() < cooldownUntil || goBtn.classList.contains('loading')) return;
+  if (goBtn.classList.contains('loading')) return;
   const style = STYLES.find((s) => s.id === state.style);
-  const ratio = RATIOS.find((r) => r.id === state.ratio);
-  const url = buildUrl({ prompt: raw + style.suffix, w: ratio.w, h: ratio.h, seed, model: state.model });
+  const url = buildUrl({ prompt: raw + style.suffix, seed, model: state.model });
 
   goBtn.disabled = true;
   goBtn.classList.add('loading');
@@ -253,9 +242,9 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
   sound.busy();
   result.classList.remove('hidden');
   frame.classList.remove('done');
-  frame.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
+  frame.style.aspectRatio = '1 / 1';
   img.classList.remove('ready');
-  meta.textContent = `SEED ${seed} · ${ratio.id} · ${state.model.toUpperCase()}`;
+  meta.textContent = `SEED ${seed} · 1024² · ${state.model.toUpperCase()}`;
   requestAnimationFrame(() => panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' }));
 
   const loader = new Image();
@@ -281,7 +270,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
 function finish() {
   goBtn.classList.remove('loading');
   scene.setBusy(false);
-  startCooldown();
+  goBtn.disabled = false;
 }
 
 $('form').addEventListener('submit', (e) => { e.preventDefault(); generate(); });
@@ -320,26 +309,6 @@ function renderHistory() {
   $('archive-count').textContent = String(state.history.length).padStart(3, '0');
 }
 renderHistory();
-
-// ---------- cooldown (free tier: 1 image / 45s) ----------
-const COOLDOWN = 45;
-let cooldownUntil = 0;
-function startCooldown() {
-  if (state.keyed) { goBtn.disabled = false; return; }
-  cooldownUntil = Date.now() + COOLDOWN * 1000;
-  const label = goBtn.querySelector('.label');
-  const t = setInterval(() => {
-    const left = Math.ceil((cooldownUntil - Date.now()) / 1000);
-    if (left <= 0) {
-      clearInterval(t);
-      label.textContent = T('go');
-      goBtn.disabled = false;
-      return;
-    }
-    goBtn.disabled = true;
-    label.textContent = T('secs').replace('{n}', left);
-  }, 250);
-}
 
 // ---------- lightbox ----------
 const lb = $('lightbox');
