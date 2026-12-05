@@ -196,15 +196,15 @@ textarea::placeholder { color: var(--dim); }
 .empty.hidden { display: none; }
 
 /* ---------- final carousel ---------- */
-.sec-tunnel { min-height: 170vh; }
+.sec-tunnel { min-height: 330vh; }
 #archive-panel .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 #archive-panel .empty { padding: 26px 4px 8px; text-align: center; }
 
 /* ---------- socials ---------- */
 .sec-social { min-height: 200vh; }
-.social-intro { position: fixed; left: 50%; top: 11vh; text-shadow: 0 2px 18px rgba(30,36,44,.45); transform: translateX(-50%); z-index: 4; text-align: center; font-family: var(--mono); opacity: 0; pointer-events: none; transition: opacity .8s; width: 90vw; }
+.social-intro { position: fixed; left: 50%; top: 4.5vh; text-shadow: 0 2px 18px rgba(30,36,44,.45); transform: translateX(-50%); z-index: 4; text-align: center; font-family: var(--mono); opacity: 0; pointer-events: none; transition: opacity .8s; width: 90vw; }
 body[data-stage="4"] .social-intro { opacity: 1; }
-.social-intro h2 { font-weight: 400; font-size: clamp(30px, 5vw, 64px); display: flex; flex-direction: column; gap: 8px; }
+.social-intro h2 { font-weight: 400; font-size: clamp(26px, 3.6vw, 48px); display: flex; flex-direction: column; gap: 8px; }
 .social-intro h2 span { font-size: 13px; color: var(--soft); }
 .social-intro p { margin-top: 14px; font-size: 12px; line-height: 1.8; color: var(--soft); }
 .carousel { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 22px; font-family: var(--mono); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .6s; padding: 10px 16px; background: rgba(40,48,58,.42); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid var(--line); }
@@ -242,6 +242,7 @@ body[data-stage="4"] .carousel { opacity: 1; pointer-events: auto; }
   .carousel { bottom: 70px; gap: 10px; }
   .gen-panel { max-height: calc(100vh - 110px); top: 52%; }
   .crystal-hint { bottom: 80px; }
+  .social-intro { top: 9vh; }
   .lbl.tag { font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -296,13 +296,12 @@ new MutationObserver(() => {
 
 // ---------- final stage: social links ----------
 // Replace the handles/urls below with your own accounts.
-const SOCIALS = [
-  { name: 'X / Twitter', handle: '@your_handle', url: 'https://x.com/your_handle' },
+const SOCIALS = [ // order matches the 3D icons in scene.js
   { name: 'Instagram', handle: '@your_handle', url: 'https://instagram.com/your_handle' },
-  { name: 'Telegram', handle: '@your_handle', url: 'https://t.me/your_handle' },
-  { name: 'LinkedIn', handle: 'in/your_handle', url: 'https://linkedin.com/in/your_handle' },
-  { name: 'GitHub', handle: '@zagrossna', url: 'https://github.com/zagrossna' },
-];
+  { name: 'Facebook', handle: 'your.page', url: 'https://facebook.com/your.page' },
+  { name: 'X / Twitter', handle: '@your_handle', url: 'https://x.com/your_handle' },
+  { name: 'YouTube', handle: '@your_channel', url: 'https://youtube.com/@your_channel' },
+]
 let car = 0;
 function renderCarousel() {
   const n = SOCIALS.length;
@@ -313,7 +312,9 @@ function renderCarousel() {
   scramble($('car-handle'), cur.handle);
   $('car-left').textContent = SOCIALS[(car + n - 1) % n].name;
   $('car-right').textContent = SOCIALS[(car + 1) % n].name;
+  scene.setSocial(car);
 }
+scene.onSocial(() => window.open(SOCIALS[car].url, '_blank', 'noopener'));
 const step = (d) => { car = (car + d + SOCIALS.length) % SOCIALS.length; renderCarousel(); sound.click(); };
 $('car-prev').onclick = () => step(-1);
 $('car-next').onclick = () => step(1);
