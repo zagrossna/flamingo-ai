@@ -1,7 +1,61 @@
 import './style.css';
 import { initScene } from './scene.js';
 
+import { createSound } from './sound.js';
+
 const scene = initScene(document.getElementById('bg'));
+const sound = createSound();
+
+// ---------- intro loader ----------
+document.body.classList.add('locked');
+history.scrollRestoration = 'manual';
+scrollTo(0, 0);
+(() => {
+  const pct = document.getElementById('loader-pct');
+  const bar = document.getElementById('loader-bar');
+  const actions = document.querySelector('.loader-actions');
+  const buttons = actions.querySelectorAll('button');
+  let p = 0;
+  let assetsReady = false;
+  Promise.all([document.fonts?.ready, new Promise((r) => setTimeout(r, 600))]).then(() => (assetsReady = true));
+  const t = setInterval(() => {
+    const cap = assetsReady ? 100 : 86;
+    p = Math.min(cap, p + Math.max(1, (cap - p) * 0.08));
+    pct.textContent = String(Math.floor(p)).padStart(3, '0');
+    bar.style.width = p + '%';
+    if (p >= 100) {
+      clearInterval(t);
+      actions.classList.add('ready');
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }, 40);
+  const enter = (withSound) => {
+    if (withSound) sound.enable();
+    setSoundUi();
+    document.getElementById('loader').classList.add('gone');
+    document.body.classList.remove('locked');
+    scene.intro();
+    sound.click();
+  };
+  document.getElementById('enter-sound').onclick = () => enter(true);
+  document.getElementById('enter-mute').onclick = () => enter(false);
+})();
+
+const soundBtn = document.getElementById('sound-toggle');
+function setSoundUi() {
+  soundBtn.classList.toggle('on', sound.on);
+  soundBtn.querySelector('span').textContent = sound.on ? 'SOUND ON' : 'SOUND OFF';
+}
+soundBtn.onclick = () => {
+  sound.on ? sound.disable() : sound.enable();
+  setSoundUi();
+};
+document.addEventListener('mouseover', (e) => {
+  if (e.target.closest?.('a, button, .card')) sound.hover();
+});
+document.addEventListener('click', (e) => {
+  if (e.target.closest?.('a, .chip, .card')) sound.click();
+});
 
 const STYLES = [
   { id: 'none', label: 'raw', suffix: '' },
@@ -121,6 +175,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
   goBtn.classList.add('loading');
   scene.setBusy(true);
   setStatus('● RENDERING', true);
+  sound.busy();
   result.classList.remove('hidden');
   frame.classList.remove('done');
   frame.style.aspectRatio = `${ratio.w} / ${ratio.h}`;
@@ -136,6 +191,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
     frame.classList.add('done');
     dl.href = url;
     setStatus('● DONE', false);
+    sound.chime();
     finish();
     addHistory({ prompt: raw, url, seed });
   };

@@ -13,6 +13,21 @@
   <canvas id="bg"></canvas>
   <div class="grain"></div>
 
+  <!-- Intro loader -->
+  <div id="loader" dir="ltr">
+    <div class="loader-inner">
+      <span class="loader-brand">FLAMINGO<b>.AI</b></span>
+      <span id="loader-pct" class="loader-pct">000</span>
+      <span class="loader-line"><i id="loader-bar"></i></span>
+      <div class="loader-actions">
+        <button id="enter-sound" class="enter" disabled>ENTER WITH SOUND</button>
+        <button id="enter-mute" class="enter ghost" disabled>ENTER MUTED</button>
+      </div>
+      <small>BEST EXPERIENCED WITH HEADPHONES</small>
+    </div>
+  </div>
+  <button id="sound-toggle" class="sound-toggle" dir="ltr" aria-label="sound"><i></i><i></i><i></i><i></i><span>SOUND</span></button>
+
   <!-- HUD -->
   <header class="hud hud-top">
     <a href="#intro" class="brand" dir="ltr"><span class="dot"></span>FLAMINGO<b>.AI</b></a>

@@ -85,6 +85,34 @@ export function initScene(canvas) {
   plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(plateGeo), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })));
   scene.add(plate);
 
+  // low wall of ice bricks around the plate (staggered courses, like a frozen nest)
+  const brickGeo = new THREE.BoxGeometry(0.95, 0.42, 0.55);
+  const brickMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf2f7fb, roughness: 0.35, transmission: 0.25, thickness: 0.6, flatShading: true,
+  });
+  const COURSES = 3;
+  const PER = 20;
+  const bricks = new THREE.InstancedMesh(brickGeo, brickMat, COURSES * PER);
+  const m4 = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sc = new THREE.Vector3(1, 1, 1);
+  const pos = new THREE.Vector3();
+  let bi = 0;
+  for (let c = 0; c < COURSES; c++) {
+    const R = 3.05 - c * 0.12;
+    for (let k = 0; k < PER; k++) {
+      // leave a doorway gap facing the camera's start angle
+      const a = ((k + (c % 2) * 0.5) / PER) * Math.PI * 2;
+      if (Math.abs(Math.atan2(Math.sin(a - 0.75), Math.cos(a - 0.75))) < 0.35) continue;
+      pos.set(Math.sin(a) * R, 0.22 + c * 0.44, Math.cos(a) * R);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      sc.set(1 - c * 0.08, 1, 1);
+      bricks.setMatrixAt(bi++, m4.compose(pos, q, sc));
+    }
+  }
+  bricks.count = bi;
+  scene.add(bricks);
+
   // snow dust ring around the plate
   const dustCount = 2500;
   const dustPos = new Float32Array(dustCount * 3);
@@ -107,14 +135,13 @@ export function initScene(canvas) {
     for (let y = -2; y <= 4; y++)
       for (let z = -N; z <= N; z++) {
         if (Math.abs(x) < 2 && Math.abs(z) < 2 && y < 3) continue; // keep the center clear
-        if (rand() > 0.42) continue;
+        if (rand() > 0.55) continue;
         const p = new THREE.Vector3(x * S, y * S, z * S);
         nodes.push(p);
         const dirs = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1], [1, -1, 0]];
         for (const d of dirs) {
-          if (rand() > 0.33) continue;
-          const len = d.filter((v) => v).length > 1 ? 1 : 1;
-          seg.push(p.x, p.y, p.z, p.x + d[0] * S * len, p.y + d[1] * S * len, p.z + d[2] * S * len);
+          if (rand() > 0.4) continue;
+          seg.push(p.x, p.y, p.z, p.x + d[0] * S, p.y + d[1] * S, p.z + d[2] * S);
         }
       }
   const latticeGeo = new THREE.BufferGeometry();
@@ -177,6 +204,8 @@ export function initScene(canvas) {
 
   let busy = 0;
   let busyTarget = 0;
+  let introStart = null;
+  let introP = 0;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clock = new THREE.Clock();
   const look = new THREE.Vector3();
@@ -194,8 +223,13 @@ export function initScene(canvas) {
     const k = smooth(f - i);
     const [a, h, d, ly] = KEYS[i].map((v, j) => v + (KEYS[i + 1][j] - v) * k);
     const ang = a + mouseSmooth.x * 0.12 + (reduceMotion ? 0 : t * 0.02);
-    const dd = d * distScale;
-    camera.position.set(Math.sin(ang) * dd, h * distScale - mouseSmooth.y * 0.8, Math.cos(ang) * dd);
+    // intro fly-in: from high & far, spiralling down after "enter"
+    if (introStart !== null) introP = Math.min(1, (t - introStart) / 3.2);
+    const e = 1 - Math.pow(1 - introP, 3);
+    const dd = d * distScale * (1 + (1 - e) * 1.6);
+    const angI = ang + (1 - e) * 1.4;
+    camera.position.set(Math.sin(angI) * dd, (h + (1 - e) * 16) * distScale - mouseSmooth.y * 0.8, Math.cos(angI) * dd);
+    lattice.material.opacity = 0.15 + 0.4 * e;
     look.set(0, ly, 0);
     camera.lookAt(look);
 
@@ -227,6 +261,10 @@ export function initScene(canvas) {
 
   return {
     setBusy(v) { busyTarget = v ? 1 : 0; },
+    intro() {
+      if (reduceMotion) introP = 1;
+      else introStart = clock.elapsedTime;
+    },
   };
 }
 
