@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flamingo AI — Documentation</title>
+  <meta name="description" content="What Flamingo AI is, how to use it and how it is built." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23b3b9c2'/><text x='50' y='66' font-size='46' text-anchor='middle' fill='white' font-family='monospace' font-weight='bold'>F</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600;800&family=JetBrains+Mono:wght@300;400;600;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #1c232b; --soft: rgba(255,255,255,.75); --dim: rgba(255,255,255,.5); --line: rgba(255,255,255,.22);
+      --mono: "JetBrains Mono", "Vazirmatn", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { background: #9ea5b0; }
+    body {
+      min-height: 100vh; color: #fff; font-family: var(--mono); line-height: 1.75;
+      background:
+        radial-gradient(60% 50% at 20% 10%, rgba(255,255,255,.35), transparent 70%),
+        radial-gradient(50% 40% at 90% 30%, rgba(220,235,255,.25), transparent 70%),
+        linear-gradient(180deg, #c6ccd4 0%, #b3b9c2 45%, #9ea5b0 100%);
+      background-attachment: fixed;
+    }
+    html[lang="fa"] body { font-family: "Vazirmatn", var(--mono); }
+    a { color: inherit; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 34px clamp(20px, 5vw, 56px); }
+    .logo { font-weight: 800; font-size: 26px; letter-spacing: -.02em; text-decoration: none; font-family: var(--mono); }
+    .logo span { font-weight: 300; }
+    .lang { font: 600 12px var(--mono); letter-spacing: .12em; color: #fff; background: rgba(40,48,58,.22); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; cursor: pointer; backdrop-filter: blur(10px); }
+    .lang b { opacity: .45; font-weight: 600; } .lang b.on { opacity: 1; }
+    main { max-width: 760px; margin: 0 auto; padding: 10px 20px 80px; }
+    .card {
+      border-radius: 20px; padding: clamp(24px, 4vw, 40px);
+      background: linear-gradient(160deg, rgba(58,68,82,.5), rgba(28,34,44,.58));
+      border: 1px solid rgba(255,255,255,.16);
+      box-shadow: 0 30px 80px -30px rgba(10,16,26,.5), inset 0 1px 0 rgba(255,255,255,.14);
+      backdrop-filter: blur(24px) saturate(130%); -webkit-backdrop-filter: blur(24px) saturate(130%);
+    }
+    .tag { font: 11px var(--mono); letter-spacing: .2em; color: var(--dim); }
+    h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -.02em; margin: 10px 0 14px; }
+    .lead { color: var(--soft); font-size: 15px; }
+    h2 { font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin: 34px 0 12px; font-weight: 600; }
+    html[lang="fa"] h2, html[lang="fa"] .tag { letter-spacing: 0; }
+    ol, ul { padding-inline-start: 20px; color: var(--soft); font-size: 14px; }
+    li { margin: 6px 0; } li b { color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    .pill { border-radius: 14px; padding: 14px 16px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); font-size: 13px; color: var(--soft); }
+    .pill b { display: block; color: #fff; font-size: 14px; margin-bottom: 2px; }
+    .cta { display: inline-flex; align-items: center; gap: 10px; margin-top: 34px; padding: 14px 24px; border-radius: 14px; text-decoration: none; color: var(--ink); font-weight: 600; background: linear-gradient(120deg, #fff, #e6f1ff); box-shadow: 0 14px 40px -14px rgba(190,220,255,.9); transition: transform .2s; }
+    .cta:hover { transform: translateY(-1px); }
+    footer { text-align: center; color: var(--dim); font-size: 11px; letter-spacing: .1em; margin-top: 28px; }
+    [data-l] { display: none; }
+    html[lang="en"] [data-l="en"], html[lang="fa"] [data-l="fa"] { display: revert; }
+  </style>
+</head>
+<body>
+  <header dir="ltr">
+    <a class="logo" href="/">FLAMINGO<span>.AI</span></a>
+    <button class="lang" id="lang" aria-label="language"><b data-k="fa">FA</b> / <b data-k="en" class="on">EN</b></button>
+  </header>
+
+  <main>
+    <article class="card">
+      <!-- English -->
+      <div data-l="en">
+        <p class="tag">DOCUMENTATION</p>
+        <h1>Flamingo AI</h1>
+        <p class="lead">Flamingo AI turns a short text prompt into an image in a few seconds. The site is a scroll-driven 3D journey through a frozen world: an igloo, two ice crystals, a ring tunnel and a final stop for social links. It was built as a class project.</p>
+
+        <h2>How to use it</h2>
+        <ol>
+          <li><b>Scroll</b> down past the igloo to the first crystal.</li>
+          <li><b>Click the AI crystal</b> to open the generator.</li>
+          <li>Write a prompt, in <b>English or Persian</b>. Persian is translated automatically.</li>
+          <li>Pick a <b>style</b> and a <b>quality</b>, then press <b>Create</b> (or Ctrl + Enter).</li>
+          <li>Scroll to the second crystal and click it to see your <b>archive</b> of past images.</li>
+        </ol>
+
+        <h2>Options</h2>
+        <div class="grid">
+          <div class="pill"><b>Styles</b>Natural · Frozen · Neon · Anime</div>
+          <div class="pill"><b>720p</b>Fast, 4 render steps</div>
+          <div class="pill"><b>1080p</b>Sharpest, 8 render steps</div>
+          <div class="pill"><b>Archive</b>Saved in your browser</div>
+        </div>
+
+        <h2>How it is built</h2>
+        <ul>
+          <li><b>3D scene:</b> three.js with custom shaders, bloom and scroll-linked cameras.</li>
+          <li><b>Images:</b> FLUX.1 schnell on Cloudflare Workers AI, called from a Vercel serverless function so the API token never reaches the browser.</li>
+          <li><b>Translation:</b> Cloudflare's m2m100 model translates Persian prompts to English.</li>
+          <li><b>Sound:</b> fully synthesized in the browser (Web Audio), no audio files.</li>
+          <li><b>Hosting:</b> Vite build, deployed on Vercel.</li>
+        </ul>
+
+        <h2>Good to know</h2>
+        <ul>
+          <li>The free image allowance resets once a day, so there is a daily limit on how many images can be made.</li>
+          <li>Images are 1024 × 1024. Nothing you type is stored on the server.</li>
+        </ul>
+
+        <a class="cta" href="/">Open Flamingo AI →</a>
+      </div>
+
+      <!-- فارسی -->
+      <div data-l="fa">
+        <p class="tag">راهنما</p>
+        <h1>فلامینگو AI</h1>
+        <p class="lead">فلامینگو AI با یک متن کوتاه، در چند ثانیه تصویر می‌سازد. سایت یک سفر سه‌بعدی در دنیایی یخ‌زده است که با اسکرول جلو می‌رود: خانه‌ی یخی، دو سنگ کریستالی، یک تونل حلقه‌ای و در آخر شبکه‌های اجتماعی. این سایت به‌عنوان پروژه‌ی کلاسی ساخته شده است.</p>
+
+        <h2>چطور کار می‌کند</h2>
+        <ol>
+          <li>از خانه‌ی یخی <b>اسکرول</b> کن تا به اولین سنگ برسی.</li>
+          <li>روی <b>سنگ AI</b> کلیک کن تا پنل ساخت تصویر باز شود.</li>
+          <li>پرامپتت را بنویس، به <b>فارسی یا انگلیسی</b>. متن فارسی خودکار ترجمه می‌شود.</li>
+          <li><b>سبک</b> و <b>کیفیت</b> را انتخاب کن و <b>بساز</b> را بزن (یا Ctrl + Enter).</li>
+          <li>تا سنگ دوم اسکرول کن و رویش کلیک کن تا <b>آرشیو</b> عکس‌هایت را ببینی.</li>
+        </ol>
+
+        <h2>گزینه‌ها</h2>
+        <div class="grid">
+          <div class="pill"><b>سبک‌ها</b>طبیعی · یخی · نئون · انیمه</div>
+          <div class="pill"><b>720p</b>سریع، ۴ مرحله‌ی ساخت</div>
+          <div class="pill"><b>1080p</b>باکیفیت‌ترین، ۸ مرحله</div>
+          <div class="pill"><b>آرشیو</b>در مرورگر خودت ذخیره می‌شود</div>
+        </div>
+
+        <h2>با چه چیزی ساخته شده</h2>
+        <ul>
+          <li><b>صحنه‌ی سه‌بعدی:</b> three.js با شیدرهای اختصاصی، افکت درخشش و دوربین‌هایی که با اسکرول حرکت می‌کنند.</li>
+          <li><b>ساخت تصویر:</b> مدل FLUX.1 schnell روی Cloudflare Workers AI، از طریق یک تابع سرور روی Vercel تا توکن هیچ‌وقت به مرورگر نرسد.</li>
+          <li><b>ترجمه:</b> مدل m2m100 کلادفلر پرامپت‌های فارسی را به انگلیسی برمی‌گرداند.</li>
+          <li><b>صدا:</b> کاملاً داخل مرورگر ساخته می‌شود (Web Audio)، بدون فایل صوتی.</li>
+          <li><b>میزبانی:</b> ساخته‌شده با Vite و منتشرشده روی Vercel.</li>
+        </ul>
+
+        <h2>خوب است بدانی</h2>
+        <ul>
+          <li>سهمیه‌ی رایگان ساخت تصویر هر روز دوباره پر می‌شود، پس تعداد تصاویر روزانه محدود است.</li>
+          <li>اندازه‌ی تصاویر ۱۰۲۴ × ۱۰۲۴ است. چیزی که می‌نویسی روی سرور ذخیره نمی‌شود.</li>
+        </ul>
+
+        <a class="cta" href="/">← ورود به فلامینگو AI</a>
+      </div>
+    </article>
+    <footer dir="ltr">FLAMINGO.AI — CLASS PROJECT</footer>
+  </main>
+
+  <script>
+    const root = document.documentElement;
+    const btn = document.getElementById('lang');
+    btn.onclick = () => {
+      const fa = root.lang !== 'fa';
+      root.lang = fa ? 'fa' : 'en';
+      root.dir = fa ? 'rtl' : 'ltr';
+      btn.querySelectorAll('b').forEach((b) => b.classList.toggle('on', b.dataset.k === root.lang));
+    };
+  </script>
+</body>
+</html>

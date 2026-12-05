@@ -5,6 +5,8 @@ import handler from './api/image.js';
 export default defineConfig(({ mode }) => {
   Object.assign(process.env, loadEnv(mode, process.cwd(), ''));
   return {
+    // two pages: the site and /documentation
+    build: { rollupOptions: { input: { main: 'index.html', documentation: 'documentation.html' } } },
     plugins: [
       {
         name: 'local-api',
