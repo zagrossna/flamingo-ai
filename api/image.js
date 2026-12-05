@@ -24,7 +24,7 @@ async function toEnglish(id, token, prompt) {
   const head = cut > 0 ? prompt.slice(0, cut) : prompt;
   const tail = cut > 0 ? prompt.slice(cut) : '';
   try {
-    const r = await run(id, token, '@cf/meta/m2m100-1.2b', { text: head, source_lang: 'persian', target_lang: 'english' });
+    const r = await run(id, token, '@cf/meta/m2m100-1.2b', { text: head, source_lang: 'fa', target_lang: 'en' });
     const j = await r.json();
     const out = j && j.result && j.result.translated_text;
     return out ? out.trim() + tail : prompt;
@@ -61,6 +61,7 @@ export default async function handler(req, res) {
     }
     return send(res, 200, Buffer.from(b64, 'base64'), {
       'Content-Type': 'image/jpeg',
+      'X-Prompt': encodeURIComponent(english).slice(0, 1500), // what the model actually saw
       // browser and Vercel's CDN keep each image, so reopening it never regenerates it
       'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
     });
