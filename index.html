@@ -63,17 +63,11 @@
 
     <!-- 01: generator (scroll space; the panel opens from the crystal) -->
     <section id="create" class="sec sec-create">
-      <p class="crystal-hint" dir="ltr"><span data-scramble>▸ Click the crystal to create</span></p>
+      <p class="crystal-hint" dir="ltr"><span data-scramble>▸ Click a crystal — create · archive</span></p>
     </section>
 
-    <!-- 02: archive -->
-    <section id="history" class="sec sec-list">
-      <h2 dir="ltr"><span>////// 02</span> Archive</h2>
-      <div id="history-grid" class="grid"></div>
-      <p id="history-empty" class="empty">هنوز چیزی نساختی. روی کریستال کلیک کن و اولین پرامپتت رو بنویس.</p>
-      <h2 dir="ltr" class="sub"><span>////// 02.b</span> Samples</h2>
-      <div id="gallery-grid" class="grid"></div>
-    </section>
+    <!-- 02: tunnel (scroll space only: crystals → socials) -->
+    <section id="history" class="sec sec-tunnel"></section>
 
     <!-- 03: socials -->
     <section id="gallery" class="sec sec-social sec-last">
@@ -85,8 +79,8 @@
     </section>
   </main>
 
-  <div class="gen-panel" role="dialog" aria-label="generator">
-    <button class="gen-close" id="gen-close" aria-label="close">✕</button>
+  <div class="gen-panel" id="create-panel" role="dialog" aria-label="generator">
+    <button class="gen-close" aria-label="close">✕</button>
     <div class="console">
       <div class="console-head" dir="ltr">
         <span>PORTFOLIO_01 / GENERATOR</span>
@@ -119,6 +113,18 @@
           <a id="download" class="btn ghost" target="_blank" rel="noopener">↓ OPEN</a>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div class="gen-panel" id="archive-panel" role="dialog" aria-label="archive">
+    <button class="gen-close" aria-label="close">✕</button>
+    <div class="console">
+      <div class="console-head" dir="ltr">
+        <span>ARCHIVE_02 / YOUR IMAGES</span>
+        <span id="archive-count">000</span>
+      </div>
+      <div id="history-grid" class="grid"></div>
+      <p id="history-empty" class="empty">هنوز عکسی نساختی. روی کریستال بالایی کلیک کن و اولین پرامپتت رو بنویس.</p>
     </div>
   </div>
 

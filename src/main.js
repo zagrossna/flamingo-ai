@@ -85,16 +85,6 @@ const RANDOM_PROMPTS = [
   'a frozen waterfall inside a cave, light beams, 8k',
 ];
 
-const GALLERY = [
-  { p: 'a lone research station on a glacier, fog, cinematic light' },
-  { p: 'a cube of clear ice with a glowing core, studio render' },
-  { p: 'snowy mountain range at blue hour, ultra wide, misty' },
-  { p: 'a frozen waterfall inside a cave, light beams, 8k' },
-  { p: 'ice crystals under a macro lens, iridescent, shallow depth of field' },
-  { p: 'an astronaut walking across a white salt flat, retro poster' },
-  { p: 'a minimalist white architecture in fog, brutalist, monochrome' },
-  { p: 'aurora borealis over a frozen lake, long exposure' },
-];
 
 const state = { style: 'none', ratio: '1:1', model: 'fast', keyed: false, history: loadHistory() };
 
@@ -242,26 +232,9 @@ function renderHistory() {
   grid.innerHTML = '';
   state.history.forEach((h, i) => grid.appendChild(card(h, i)));
   $('history-empty').classList.toggle('hidden', state.history.length > 0);
+  $('archive-count').textContent = String(state.history.length).padStart(3, '0');
 }
 renderHistory();
-
-// ---------- samples ----------
-// Text-only cards: the free image API allows ~1 image / 45s per visitor,
-// so samples must not spend that quota.
-GALLERY.forEach(({ p }, i) => {
-  const c = document.createElement('button');
-  c.type = 'button';
-  c.className = 'card sample';
-  c.innerHTML = '<span class="idx"></span><p></p><span class="use">USE PROMPT →</span>';
-  c.querySelector('.idx').textContent = String(i + 1).padStart(3, '0');
-  c.querySelector('p').textContent = p;
-  c.onclick = () => {
-    promptEl.value = p;
-    $('create').scrollIntoView({ behavior: 'smooth' });
-    setTimeout(openPanel, 700);
-  };
-  $('gallery-grid').appendChild(c);
-});
 
 // ---------- cooldown (free tier: 1 image / 45s) ----------
 const COOLDOWN = 45;
@@ -293,19 +266,26 @@ function openLightbox(url, prompt) {
 lb.onclick = () => lb.classList.add('hidden');
 document.addEventListener('keydown', (e) => e.key === 'Escape' && lb.classList.add('hidden'));
 
-// ---------- generator panel: opens when the crystal is clicked ----------
-const panel = document.querySelector('.gen-panel');
-function openPanel() {
-  if (document.body.classList.contains('gen-open')) return;
-  document.body.classList.add('gen-open');
+// ---------- crystal panels: top crystal = generator, bottom crystal = archive ----------
+const panel = $('create-panel');
+const panels = { create: panel, archive: $('archive-panel') };
+function openPanel(kind = 'create') {
+  const el = panels[kind];
+  if (el.classList.contains('open')) return;
+  closePanel();
+  el.classList.add('open');
+  document.body.classList.add('panel-open');
   sound.chime();
-  setTimeout(() => promptEl.focus({ preventScroll: true }), 350);
+  if (kind === 'create') setTimeout(() => promptEl.focus({ preventScroll: true }), 350);
 }
-function closePanel() { document.body.classList.remove('gen-open'); }
+function closePanel() {
+  Object.values(panels).forEach((p) => p.classList.remove('open'));
+  document.body.classList.remove('panel-open');
+}
 scene.onCrystal(openPanel);
-$('gen-close').onclick = closePanel;
-document.addEventListener('keydown', (e) => e.key === 'Escape' && closePanel());
-// the panel belongs to the crystal stage: leaving it closes the panel
+document.querySelectorAll('.gen-close').forEach((b) => (b.onclick = closePanel));
+document.addEventListener('keydown', (e) => e.key === 'Escape' && lb.classList.contains('hidden') && closePanel());
+// the panels belong to the crystal stage: leaving it closes them
 new MutationObserver(() => { if (document.body.dataset.stage !== '1') closePanel(); })
   .observe(document.body, { attributes: true, attributeFilter: ['data-stage'] });
 

@@ -191,41 +191,54 @@ export function initScene(canvas) {
   const crystals = [
     { pos: [0, 0, 0], scale: [1.5, 2.1, 1.3], seed: 1 },
     { pos: [-4.8, 1.8, -3], scale: [0.7, 0.95, 0.6], seed: 7 },
-    { pos: [4.6, -1.6, -2], scale: [0.55, 0.8, 0.5], seed: 13 },
-  ].map(({ pos, scale, seed }) => {
-    const m = new THREE.Mesh(crystalGeo(seed), crystalMat);
+    { pos: [4.8, 1.0, -3], scale: [0.55, 0.8, 0.5], seed: 13 },
+    // the archive stone, below the generator
+    { pos: [0.5, -3.45, 1.2], scale: [1.05, 1.35, 0.95], seed: 21 },
+  ].map(({ pos, scale, seed }, i) => {
+    const m = new THREE.Mesh(crystalGeo(seed), i === 3 ? crystalMat.clone() : crystalMat);
+    m.userData.size = new THREE.Vector3(...scale);
     m.position.set(...pos);
     m.scale.set(...scale);
     m.userData.base = m.position.clone();
     S1.add(m);
     return m;
   });
-  // a sign frozen inside the main crystal
-  const signCanvas = document.createElement('canvas');
-  signCanvas.width = signCanvas.height = 256;
-  const sc = signCanvas.getContext('2d');
-  sc.fillStyle = '#2b323b';
-  roundRect(sc, 30, 30, 196, 196, 34);
-  sc.fill();
-  sc.strokeStyle = '#e9f2fa';
-  sc.lineWidth = 10;
-  roundRect(sc, 52, 52, 152, 152, 22);
-  sc.stroke();
-  sc.fillStyle = '#e9f2fa';
-  sc.font = 'bold 92px "JetBrains Mono", monospace';
-  sc.textAlign = 'center';
-  sc.textBaseline = 'middle';
-  sc.fillText('AI', 128, 134);
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas), alphaTest: 0.5 }));
-  sign.material.map.colorSpace = THREE.SRGBColorSpace;
-  crystals[0].add(sign);
-  sign.scale.set(1 / 1.5, 1 / 2.1, 1);
+  // signs frozen inside the two clickable crystals
+  function frozenSign(draw, size, host) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#2b323b';
+    roundRect(c, 30, 30, 196, 196, 34);
+    c.fill();
+    c.strokeStyle = c.fillStyle = '#e9f2fa';
+    c.lineWidth = 10;
+    roundRect(c, 52, 52, 152, 152, 22);
+    c.stroke();
+    draw(c);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), alphaTest: 0.5 }));
+    m.material.map.colorSpace = THREE.SRGBColorSpace;
+    host.add(m);
+    m.scale.set(1 / host.scale.x, 1 / host.scale.y, 1);
+  }
+  frozenSign((c) => {
+    c.font = 'bold 92px "JetBrains Mono", monospace';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('AI', 128, 134);
+  }, 1.25, crystals[0]);
+  frozenSign((c) => {
+    // a 2x2 grid of little frames: "your pictures"
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) roundRect(c, 78 + x * 54, 78 + y * 54, 46, 46, 8), c.fill();
+  }, 0.85, crystals[3]);
+  const CLICKABLE = { 0: 'create', 3: 'archive' };
   const crystalLabels = [
     mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl'),
     mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
-    mkLabel('▸ CLICK THE CRYSTAL', 'tag br'),
+    mkLabel('ARCHIVE_02<br>▸ YOUR IMAGES', 'tag tr'),
   ];
-  const crystalAnchors = [new THREE.Vector3(-1.4, 1.9, 0), new THREE.Vector3(1.5, 1.4, 0), new THREE.Vector3(1.3, -1.7, 0)];
+  // [crystal index, local anchor in world units]
+  const crystalAnchors = [[0, new THREE.Vector3(-1.4, 1.9, 0)], [0, new THREE.Vector3(1.5, 1.4, 0)], [3, new THREE.Vector3(1.0, 0.3, 0)]];
 
   // =========================================================
   // STAGE 2 — ice-ring tunnel
@@ -265,7 +278,6 @@ export function initScene(canvas) {
   const coreLight = new THREE.PointLight(0xdcecff, 30, 40, 2);
   coreLight.position.z = coreZ + 4;
   S2.add(coreLight);
-  const tunnelLabel = mkLabel('ARCHIVE_02<br>YOUR RENDERS ↓', 'tag tl');
 
   // =========================================================
   // STAGE 3 — pedestal + particle igloo
@@ -323,26 +335,28 @@ export function initScene(canvas) {
   // crystals are clickable in stage 1
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  let hoverCrystal = false, hoverS = 0;
+  let hoverCrystal = null; // 'create' | 'archive' | null
   let onCrystal = () => {};
   const overUI = (el) => el && el.closest && el.closest('button, a, input, textarea, .gen-panel, .card, #lightbox');
   function hitCrystal(e) {
     if (current !== 1) return false;
     ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    return ray.intersectObjects(crystals, false).length > 0;
+    const hit = ray.intersectObjects(crystals, false).find((h) => CLICKABLE[crystals.indexOf(h.object)]);
+    return hit ? hit.object : null;
   }
   addEventListener('pointermove', (e) => {
-    const h = !overUI(e.target) && hitCrystal(e);
+    const o = !overUI(e.target) && hitCrystal(e);
+    const h = o ? CLICKABLE[crystals.indexOf(o)] : null;
     if (h !== hoverCrystal) {
       hoverCrystal = h;
-      document.body.classList.toggle('crystal-hover', h);
+      document.body.classList.toggle('crystal-hover', !!h);
     }
   });
   addEventListener('click', (e) => {
-    if (!overUI(e.target) && hitCrystal(e)) { kick = 1; onCrystal(); }
+    const o = !overUI(e.target) && hitCrystal(e);
+    if (o) { o.userData.kick = 1; onCrystal(CLICKABLE[crystals.indexOf(o)]); }
   });
-  let kick = 0; // a little jolt when the crystal is clicked
 
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -385,8 +399,6 @@ export function initScene(canvas) {
     }
     vel += (clamp(sv / innerHeight, -4, 4) - vel) * (1 - Math.exp(-dt * 6));
     const speed = Math.abs(vel);
-    kick *= Math.exp(-dt * 3);
-    hoverS += ((hoverCrystal ? 1 : 0) - hoverS) * (1 - Math.exp(-dt * 8));
     mouseS.lerp(mouse, 1 - Math.exp(-dt * 3));
     busy += (busyT - busy) * 0.06;
     if (introStart !== null) introP = Math.min(1, (t - introStart) / 3.4);
@@ -472,7 +484,9 @@ export function initScene(canvas) {
     if (stage === 1) {
       crystals.forEach((c, i) => {
         const u = c.userData;
-        u.spin = (u.spin || 0) + dt * (0.12 + i * 0.05) * (1 + busy * 5 + speed * 3 + kick * 10);
+        u.kick = (u.kick || 0) * Math.exp(-dt * 3);
+        u.hover = (u.hover || 0) + ((hoverCrystal && hoverCrystal === CLICKABLE[i] ? 1 : 0) - (u.hover || 0)) * (1 - Math.exp(-dt * 8));
+        u.spin = (u.spin || 0) + dt * (0.12 + (i % 3) * 0.05) * (1 + busy * 5 + speed * 3 + u.kick * 10);
         c.rotation.y = u.spin;
         // scrolling tips the crystals like objects floating in water
         u.tilt = (u.tilt || 0) + (vel * (0.35 - i * 0.08) - (u.tilt || 0)) * (1 - Math.exp(-dt * 2.5));
@@ -480,17 +494,22 @@ export function initScene(canvas) {
         c.rotation.z = Math.sin(t * 0.23 + i * 3) * 0.06 - u.tilt * 0.4;
         c.position.y = u.base.y + Math.sin(t * 0.7 + i * 2) * 0.25 - u.tilt * (1.2 + i * 0.6);
         c.position.x = u.base.x + Math.sin(t * 0.4 + i * 5) * 0.12;
-        if (i === 0) {
-          const s = 1 + hoverS * 0.06 + Math.sin(t * 9) * kick * 0.05;
-          c.scale.set(1.5 * s, 2.1 * s, 1.3 * s);
+        if (CLICKABLE[i]) {
+          c.scale.copy(u.size).multiplyScalar(1 + u.hover * 0.06 + Math.sin(t * 9) * u.kick * 0.05);
+          if (c.material !== crystalMat) c.material.emissiveIntensity = u.hover * 0.12 + u.kick * 0.5;
         }
       });
-      crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1) + hoverS * 0.12 + kick * 0.5;
+      const c0 = crystals[0].userData;
+      crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1) + c0.hover * 0.12 + c0.kick * 0.5;
       const ang = -0.25 + local * 0.6;
-      const dist = lerp(10, 8.2, local);
-      pos.set(Math.sin(ang) * dist, 0.4 + local * 0.8, Math.cos(ang) * dist);
-      look.set(0, 0, 0);
-      crystalLabels.forEach((el, i) => place(el, crystals[0].localToWorld(pv.copy(crystalAnchors[i]).divide(crystals[0].scale)).clone(), labelA));
+      // framed to hold both clickable stones: the generator and, below it, the archive
+      const dist = lerp(13, 11.6, local);
+      pos.set(Math.sin(ang) * dist, lerp(0.2, -0.9, local), Math.cos(ang) * dist);
+      look.set(0, -1.45, 0);
+      crystalLabels.forEach((el, i) => {
+        const [ci, anchor] = crystalAnchors[i];
+        place(el, crystals[ci].localToWorld(pv.copy(anchor).divide(crystals[ci].scale)).clone(), labelA);
+      });
     } else crystalLabels.forEach((el) => (el.style.opacity = 0));
 
     if (stage === 2) {
@@ -503,8 +522,7 @@ export function initScene(canvas) {
       core.material.color.setScalar(4 + busy * 4 + Math.sin(t * 2) * 0.6);
       pos.set(0, 0, lerp(10, coreZ + 9, smoothstep(0, 1, local)));
       look.set(0, 0, pos.z - 12);
-      place(tunnelLabel, new THREE.Vector3(1.6, 1.4, coreZ), labelA * smoothstep(0.4, 0.9, local));
-    } else tunnelLabel.style.opacity = 0;
+    }
 
     if (stage === 3) {
       figure.userData.spin = (figure.userData.spin || 0) + dt * (0.25 + vel * 1.5);
