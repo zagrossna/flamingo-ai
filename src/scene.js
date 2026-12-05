@@ -48,6 +48,24 @@ export function initScene(canvas) {
   const stages = SECTION_IDS.map(() => new THREE.Group());
   stages.forEach((g) => scene.add(g));
 
+  // procedural, tileable surface detail (no image files)
+  const grainTex = noiseTexture(256, 16, 5, 3, 1.6); // fine grain: snow, stone
+  const blotchTex = noiseTexture(256, 4, 4, 9, 1.3); // large soft variation: frost
+  const mistTex = puffTexture();
+  // soft gradient + vignette backdrop for the floating stages
+  const backdrop = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 256;
+    const g = c.getContext('2d');
+    const lg = g.createLinearGradient(0, 0, 0, 256);
+    lg.addColorStop(0, '#c6ccd4'); lg.addColorStop(0.55, '#b3b9c2'); lg.addColorStop(1, '#9ea5b0');
+    g.fillStyle = lg;
+    g.fillRect(0, 0, 64, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+
   // ---------- labels (DOM overlay) ----------
   const labelsRoot = document.getElementById('labels');
   const poly = labelsRoot.querySelector('polyline');
@@ -82,12 +100,49 @@ export function initScene(canvas) {
     h -= 0.7 * smoothstep(6, 14, d) * (1 - smoothstep(14, 30, d));
     return h;
   };
-  const tGeo = new THREE.PlaneGeometry(340, 340, 220, 220);
+  const tGeo = new THREE.PlaneGeometry(340, 340, 300, 300);
   tGeo.rotateX(-Math.PI / 2);
   const tp = tGeo.attributes.position;
-  for (let i = 0; i < tp.count; i++) tp.setY(i, heightAt(tp.getX(i), tp.getZ(i)));
+  for (let i = 0; i < tp.count; i++) {
+    const x = tp.getX(i), z = tp.getZ(i);
+    // extra lumpy relief so close ground reads as wind-packed snow over rock
+    const lump = (ridge(x * 0.11 + 7, z * 0.11, 3) - 0.35) * 1.3 * smoothstep(5, 12, Math.hypot(x, z));
+    tp.setY(i, heightAt(x, z) + lump);
+  }
   tGeo.computeVertexNormals();
-  S0.add(new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ color: 0xb4bac2, roughness: 1 })));
+  {
+    const nrm = tGeo.attributes.normal;
+    const col = new Float32Array(tp.count * 3);
+    const rock = new THREE.Color(0x5d6570), snowC = new THREE.Color(0xc9ced5), c = new THREE.Color();
+    for (let i = 0; i < tp.count; i++) {
+      const x = tp.getX(i), z = tp.getZ(i);
+      const flat = smoothstep(0.86, 0.995, nrm.getY(i)); // snow settles on flat ground, rock shows on slopes
+      const n = fbm(x * 0.35 + 4, z * 0.35, 4);
+      const patch = smoothstep(0.42, 0.62, fbm(x * 0.06 + 11, z * 0.06, 3)); // larger bare patches
+      c.copy(rock).lerp(snowC, clamp(flat * 0.9 + (n - 0.5) * 0.9 - (1 - patch) * 0.35, 0, 1));
+      col.set([c.r, c.g, c.b], i * 3);
+    }
+    tGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  const gTex = grainTex.clone();
+  gTex.repeat.set(90, 90);
+  gTex.needsUpdate = true;
+  S0.add(new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, bumpMap: gTex, bumpScale: 2.2 })));
+
+  // low drifting mist
+  const mists = [];
+  {
+    const rm = mulberry32(5);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: 0xf2f5f8, transparent: true, opacity: 0.35 + rm() * 0.25, depthWrite: false }));
+      const a = rm() * TAU, d = 9 + rm() * 26;
+      m.position.set(Math.sin(a) * d, heightAt(Math.sin(a) * d, Math.cos(a) * d) + 0.6 + rm() * 2.2, Math.cos(a) * d);
+      m.scale.set(16 + rm() * 18, 5 + rm() * 4, 1);
+      m.userData.v = 0.25 + rm() * 0.4;
+      mists.push(m);
+      S0.add(m);
+    }
+  }
 
   const GY = heightAt(0, 0) - 0.08;
   const igloo = new THREE.Group();
@@ -100,25 +155,34 @@ export function initScene(canvas) {
   const Y = new THREE.Vector3(0, 1, 0);
   const X = new THREE.Vector3(1, 0, 0);
   const Z = new THREE.Vector3(0, 0, 1);
-  const R = 2.7;
+  const R = 2.7; // footprint radius
+  const WALL = 2, WALL_H = 0.62; // straight courses under the dome
+  const RV = 2.25; // dome height above the wall
   const ROWS = 8;
+  const GAP = 0.1; // seams wide enough for the inner light to leak through
   const rnd = mulberry32(3);
   for (let r = 0; r < ROWS; r++) {
-    const phi = ((r + 0.5) / ROWS) * (Math.PI / 2) * 0.93;
-    const ringR = R * Math.cos(phi);
-    const y = R * Math.sin(phi);
-    const rowH = ((Math.PI / 2) * R) / ROWS;
-    const count = Math.max(5, Math.round((TAU * ringR) / 1.0));
+    let ringR, y, phi, rowH;
+    if (r < WALL) {
+      ringR = R; y = (r + 0.5) * WALL_H; phi = 0; rowH = WALL_H;
+    } else {
+      const k = (r - WALL + 0.5) / (ROWS - WALL);
+      phi = k * (Math.PI / 2) * 0.9;
+      ringR = R * Math.cos(phi);
+      y = WALL * WALL_H + RV * Math.sin(phi);
+      rowH = ((Math.PI / 2) * (R + RV) * 0.5) / (ROWS - WALL);
+    }
+    const count = Math.max(5, Math.round((TAU * ringR) / 1.05));
     const len = (TAU * ringR) / count;
     for (let k = 0; k < count; k++) {
       const a = ((k + (r % 2) * 0.5) / count) * TAU;
       if (y < 1.3 && angDiff(a, DOOR) < 0.38) continue;
       const q = new THREE.Quaternion().setFromAxisAngle(Y, a).multiply(new THREE.Quaternion().setFromAxisAngle(X, -phi));
       const p = new THREE.Vector3(Math.sin(a) * ringR, y, Math.cos(a) * ringR);
-      bricks.push({ p, q, s: new THREE.Vector3(len - 0.07, rowH - 0.07, 0.46), a, row: r });
+      bricks.push({ p, q, s: new THREE.Vector3(len - GAP, rowH - GAP, 0.46), a, row: r });
     }
   }
-  bricks.push({ p: new THREE.Vector3(0, R - 0.05, 0), q: new THREE.Quaternion(), s: new THREE.Vector3(0.75, 0.22, 0.75), a: 0, row: ROWS });
+  bricks.push({ p: new THREE.Vector3(0, WALL * WALL_H + RV - 0.02, 0), q: new THREE.Quaternion(), s: new THREE.Vector3(0.8, 0.24, 0.8), a: 0, row: ROWS });
   for (let s = 0; s < 3; s++) {
     const dist = R * 0.8 + s * 0.5;
     const segs = 5;
@@ -127,7 +191,7 @@ export function initScene(canvas) {
       const lx = Math.cos(t) * 0.95;
       const p = new THREE.Vector3(Math.sin(DOOR) * dist + Math.cos(DOOR) * lx, Math.sin(t) * 0.95, Math.cos(DOOR) * dist - Math.sin(DOOR) * lx);
       const q = new THREE.Quaternion().setFromAxisAngle(Y, DOOR).multiply(new THREE.Quaternion().setFromAxisAngle(Z, t - Math.PI / 2));
-      bricks.push({ p, q, s: new THREE.Vector3(0.46, 0.5, 0.46), a: DOOR, row: -1 });
+      bricks.push({ p, q, s: new THREE.Vector3(0.46, 0.52 - GAP * 0.5, 0.46), a: DOOR, row: -1 });
     }
   }
   const center = new THREE.Vector3(0, 0.6, 0);
@@ -141,15 +205,25 @@ export function initScene(canvas) {
     b.amp = 0.035 + b.r1 * 0.075;
     b.freq = 0.45 + b.r2 * 0.75;
     b.phase = b.r3 * TAU;
+    // the opening is concentrated on the door side and the crown, like a lid being lifted
+    const side = smoothstep(1.9, 0.3, angDiff(b.a, DOOR + 0.35));
+    const crown = b.row >= ROWS - 2 ? 0.8 : 0;
+    b.w = clamp(0.12 + Math.max(side, crown) * 0.95, 0, 1);
   });
+  const bTex = grainTex.clone();
+  bTex.repeat.set(1.5, 1.5);
+  bTex.needsUpdate = true;
   const brickMesh = new THREE.InstancedMesh(
-    new RoundedBoxGeometry(1, 1, 1, 2, 0.16),
-    new THREE.MeshStandardMaterial({ color: 0x6f7984, roughness: 0.95 }),
+    new RoundedBoxGeometry(1, 1, 1, 3, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x6f7984, roughness: 0.92, bumpMap: bTex, bumpScale: 3 }),
     bricks.length
   );
+  const white = new THREE.Color(1, 1, 1);
+  bricks.forEach((_, i) => brickMesh.setColorAt(i, white));
   igloo.add(brickMesh);
-  // inner light that leaks through the seams
+  // inner light that leaks through the seams (shaped like the wall + dome)
   const innerGlow = new THREE.Mesh(new THREE.SphereGeometry(R - 0.3, 48, 24, 0, TAU, 0, Math.PI / 2), glow(2.2));
+  innerGlow.scale.y = (WALL * WALL_H + RV - 0.25) / (R - 0.3);
   innerGlow.material.side = THREE.DoubleSide;
   igloo.add(innerGlow);
   const tunnelGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.6, 24, 1, true), glow(2.2));
@@ -175,7 +249,8 @@ export function initScene(canvas) {
   // STAGES 1 + 2 — quartz crystals (generator, then archive)
   // =========================================================
   const crystalMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, roughness: 0.05, metalness: 0, transmission: 1, thickness: 1.1, ior: 1.46, dispersion: 5,
+    color: 0xffffff, roughness: 0.42, roughnessMap: blotchTex, bumpMap: grainTex, bumpScale: 4,
+    metalness: 0, transmission: 1, thickness: 1.4, ior: 1.4, dispersion: 4,
     attenuationColor: 0x9fc4ea, attenuationDistance: 3.2, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.04,
     iridescence: 0.55, iridescenceIOR: 1.35, flatShading: true, emissive: 0xcfe6ff, emissiveIntensity: 0.06, envMapIntensity: 2.4,
   });
@@ -250,7 +325,10 @@ export function initScene(canvas) {
   // STAGE 3 — ice-ring tunnel (the passage to the socials)
   // =========================================================
   const S3 = stages[3];
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0xbcc6d1, roughness: 0.32, metalness: 0.1, emissive: 0xa9d0ff, emissiveIntensity: 0.05 });
+  const rTex = grainTex.clone();
+  rTex.repeat.set(3, 0.6);
+  rTex.needsUpdate = true;
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xb4bfcb, roughness: 0.55, metalness: 0.05, bumpMap: rTex, bumpScale: 3, emissive: 0xa9d0ff, emissiveIntensity: 0.05 });
   const RING_N = 18, RING_GAP = 4.6, SEGS = 8;
   const segGeo = new THREE.TorusGeometry(3.6, 0.3, 14, 24, TAU / SEGS - 0.07);
   const lineGeo = new THREE.TorusGeometry(3.2, 0.02, 6, 180);
@@ -292,7 +370,10 @@ export function initScene(canvas) {
   // STAGE 4 — pedestal + 3D social icons
   // =========================================================
   const S4 = stages[4];
-  const stepMat = new THREE.MeshStandardMaterial({ color: 0x76808b, roughness: 0.5, metalness: 0.25 });
+  const sTex = grainTex.clone();
+  sTex.repeat.set(6, 6);
+  sTex.needsUpdate = true;
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0x7b8591, roughness: 0.6, metalness: 0.2, bumpMap: sTex, bumpScale: 2.5 });
   [[8, 0], [5.8, 0.4], [3.6, 0.8]].forEach(([r, y]) => {
     const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.4, 96), stepMat);
     step.position.y = y + 0.2;
@@ -355,6 +436,7 @@ export function initScene(canvas) {
   const cams = SECTION_IDS.map(() => new THREE.PerspectiveCamera(38, 1, 0.1, 500));
   function drawStage(k, target) {
     stages.forEach((s, i) => (s.visible = i === k));
+    scene.background = k === 0 ? FOG : backdrop;
     scene.fog.density = k === 0 ? 0.0125 : 0.03;
     scene.environmentIntensity = k === 0 ? 0.25 : 1;
     snow.position.copy(cams[k].position);
@@ -386,11 +468,20 @@ export function initScene(canvas) {
             float w = 0.05;
             float mA = smoothstep(th - w, th + w, field);
             float edge = 1.0 - smoothstep(0.0, w * 1.6, abs(field - th));
-            vec2 uvA = 0.5 + c * (1.0 - 0.22 * p) + c * edge * 0.04;
-            vec2 uvB = 0.5 + c * (1.0 + 0.14 * (1.0 - p)) - c * edge * 0.04;
-            vec4 col = mix(texture2D(tB, uvB), texture2D(tA, uvA), mA);
-            col.rgb += edge * vec3(0.85, 0.92, 1.0) * 0.55 * sin(p * 3.14159);
-            gl_FragColor = col;
+            float zone = (1.0 - smoothstep(0.0, 0.3, abs(field - th))) * sin(p * 3.14159);
+            // horizontal block smear + RGB split, strongest at the front
+            float row = floor(vUv.y * 70.0);
+            float jump = step(0.55, h(vec2(row, floor(time * 14.0))));
+            vec2 sm = vec2((h(vec2(row * 1.7, floor(time * 9.0))) - 0.5) * 0.09 * zone * jump, 0.0);
+            vec2 ab = vec2(0.004 + 0.012 * zone, 0.0);
+            vec2 uvA = 0.5 + c * (1.0 - 0.22 * p) + c * edge * 0.04 + sm;
+            vec2 uvB = 0.5 + c * (1.0 + 0.14 * (1.0 - p)) - c * edge * 0.04 + sm;
+            float k = sin(p * 3.14159);
+            vec3 A = vec3(texture2D(tA, uvA + ab * k).r, texture2D(tA, uvA).g, texture2D(tA, uvA - ab * k).b);
+            vec3 B = vec3(texture2D(tB, uvB + ab * k).r, texture2D(tB, uvB).g, texture2D(tB, uvB - ab * k).b);
+            vec3 col = mix(B, A, mA);
+            col += edge * vec3(0.85, 0.92, 1.0) * 0.45 * k;
+            gl_FragColor = vec4(col, 1.0);
           }`,
       });
       this.quad = new FullScreenQuad(this.mat);
@@ -498,6 +589,7 @@ export function initScene(canvas) {
   const m4 = new THREE.Matrix4();
   const qTmp = new THREE.Quaternion();
   const eTmp = new THREE.Euler();
+  const cTmp = new THREE.Color();
   const ease = (x) => x * x * (3 - 2 * x);
 
   // ----- per-stage motion: each writes the stage camera's target into pos/look -----
@@ -508,7 +600,7 @@ export function initScene(canvas) {
       // top rows react first, each brick on its own soft spring, so the
       // dome peels open in a wave instead of all at once
       const rowLag = clamp((ROWS - b.row) / ROWS, 0, 1);
-      const target = clamp(open * (1.15 - rowLag * 0.3) + speed * 0.05 * b.r1, 0, 1.3);
+      const target = clamp(open * (1.15 - rowLag * 0.3) * b.w + speed * 0.05 * b.r1, 0, 1.3);
       if (!reduce) {
         const k = 14 + b.r2 * 22;
         b.ov += ((target - b.o) * k - b.ov * 2 * Math.sqrt(k) * 0.72) * dt; // slightly under-damped: a tiny settle
@@ -523,12 +615,23 @@ export function initScene(canvas) {
       eTmp.set(o * (b.r1 - 0.5) * 0.45 + wob, o * (b.r2 - 0.5) * 0.45, o * (b.r3 - 0.5) * 0.45 - wob);
       qTmp.copy(b.q).multiply(new THREE.Quaternion().setFromEuler(eTmp));
       brickMesh.setMatrixAt(i, m4.compose(b.cur, qTmp, b.s));
+      // some of the lifted bricks light up like clear ice catching the glow
+      const lit = b.r3 > 0.72 ? smoothstep(0.3, 0.9, o) * (0.5 + b.r1 * 0.5) : 0;
+      cTmp.setScalar(1 + lit * 1.8);
+      cTmp.b += lit * 0.35;
+      brickMesh.setColorAt(i, cTmp);
     });
     brickMesh.instanceMatrix.needsUpdate = true;
-    const k = (2.0 + open * 1.6 + busy * 2) * (1 - dive * 0.45);
+    brickMesh.instanceColor.needsUpdate = true;
+    mists.forEach((m) => {
+      m.position.x += dt * m.userData.v;
+      if (m.position.x > 36) m.position.x = -36;
+      m.material.rotation = Math.sin(t * 0.05 + m.userData.v * 9) * 0.1;
+    });
+    const k = (1.6 + open * 0.2 + busy * 1.5) * (1 - dive * 0.45);
     innerGlow.material.color.setScalar(k);
     tunnelGlow.material.color.setScalar(k);
-    iglooLight.intensity = 2 + open * 6 + busy * 8;
+    iglooLight.intensity = 2 + open * 3 + busy * 6;
 
     // the camera glides toward the glowing door; the transition carries it inside
     const ang = DOOR + 0.42 - local * 0.5 * (1 - dive);
@@ -556,7 +659,8 @@ export function initScene(canvas) {
       u.tilt = (u.tilt || 0) + (vel * (0.35 - (i % 3) * 0.08) - (u.tilt || 0)) * (1 - Math.exp(-dt * 2.5));
       c.rotation.x = Math.sin(t * 0.3 + i) * 0.12 + u.tilt;
       c.rotation.z = Math.sin(t * 0.23 + i * 3) * 0.06 - u.tilt * 0.4;
-      c.position.y = u.base.y + Math.sin(t * 0.7 + i * 2) * 0.25 - u.tilt * (1.2 + (i % 3) * 0.6);
+      const rise = local < 0.22 ? -ease(1 - local / 0.22) * 9 : local > 0.8 ? ease((local - 0.8) / 0.2) * 9 : 0;
+      c.position.y = u.base.y + rise * (1 + (i % 3) * 0.25) + Math.sin(t * 0.7 + i * 2) * 0.25 - u.tilt * (1.2 + (i % 3) * 0.6);
       c.position.x = u.base.x + Math.sin(t * 0.4 + i * 5) * 0.12;
       if (CLICKABLE[i]) {
         c.scale.setScalar(1 + u.hover * 0.06 + Math.sin(t * 9) * u.kick * 0.05);
@@ -763,7 +867,7 @@ export function initScene(canvas) {
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
       const key = `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
-      if (!offs.has(key)) offs.set(key, new THREE.Vector3((rr() - 0.5) * r * 0.22, (rr() - 0.5) * r * 0.25, (rr() - 0.5) * r * 0.22));
+      if (!offs.has(key)) offs.set(key, new THREE.Vector3((rr() - 0.5) * r * 0.4, (rr() - 0.5) * r * 0.35, (rr() - 0.5) * r * 0.4));
       v.add(offs.get(key));
       p.setXYZ(i, v.x, v.y, v.z);
     }
@@ -873,6 +977,63 @@ export function initScene(canvas) {
     geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
     return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.04, transparent: true, opacity: 0.8, depthWrite: false }));
   }
+}
+
+// ---------- procedural textures ----------
+// tileable value-noise fbm, as a greyscale canvas texture
+function noiseTexture(size, cells, oct, seed, contrast) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  const h = (x, y, p) => {
+    x = ((x % p) + p) % p; y = ((y % p) + p) % p;
+    const v = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const vn = (x, y, p) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = h(xi, yi, p), b = h(xi + 1, yi, p), cc = h(xi, yi + 1, p), d = h(xi + 1, yi + 1, p);
+    return a + (b - a) * u + (cc - a) * v + (a - b - cc + d) * u * v;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let sum = 0, amp = 0.5, per = cells;
+      for (let o = 0; o < oct; o++) { sum += amp * vn((x / size) * per, (y / size) * per, per); per *= 2; amp *= 0.5; }
+      const v = clamp((sum - 0.47) * contrast + 0.5, 0, 1) * 255;
+      const i = (y * size + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+// a soft, ragged puff for mist sprites
+function puffTexture() {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x / size - 0.5, dy = y / size - 0.5;
+      const r = Math.hypot(dx, dy * 1.2) * 2;
+      const n = fbm(x * 0.06 + 3, y * 0.06, 4);
+      const a = clamp((1 - r) * 1.4 - (1 - n) * 0.6, 0, 1);
+      const i = (y * size + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = a * a * 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 // ---------- math helpers ----------
