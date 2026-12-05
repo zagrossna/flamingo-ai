@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-// Frozen-lab scene: a crystal flamingo on an ice plate, wrapped in a
+// Frozen-lab scene: an ice-brick igloo on a snow patch, wrapped in a
 // floating wireframe lattice and drifting snow dust. Camera follows scroll.
 export function initScene(canvas) {
   const BG = 0xa9b0b7;
@@ -25,100 +25,116 @@ export function initScene(canvas) {
   sun.position.set(6, 10, 4);
   scene.add(sun);
 
-  // ---------- crystal flamingo ----------
-  const flamingo = new THREE.Group();
+  // ---------- ice-brick igloo ----------
+  const igloo = new THREE.Group();
   const ice = new THREE.MeshPhysicalMaterial({
-    color: 0xff9cc4,
-    roughness: 0.15,
+    color: 0xaab5bf,
+    roughness: 0.42,
     metalness: 0,
-    transmission: 0.65,
-    thickness: 1.2,
-    ior: 1.31,
+    transmission: 0.18,
+    thickness: 0.5,
     flatShading: true,
-    emissive: 0xff4f93,
+    emissive: 0xbfe3ff,
     emissiveIntensity: 0,
   });
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
 
-  function crystal(geo, pos, rot, scale) {
-    const m = new THREE.Mesh(geo, ice);
-    if (pos) m.position.copy(pos);
-    if (rot) m.rotation.set(rot.x, rot.y, rot.z);
-    if (scale) m.scale.copy(scale);
-    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 1), edgeMat));
-    flamingo.add(m);
-    return m;
-  }
-
-  // body
-  crystal(new THREE.IcosahedronGeometry(1, 1), new THREE.Vector3(0, 2.6, 0), new THREE.Euler(0, 0, -0.25), new THREE.Vector3(1.5, 0.95, 0.95));
-  // tail feathers
-  crystal(new THREE.ConeGeometry(0.5, 1.3, 5), new THREE.Vector3(-1.75, 2.85, 0), new THREE.Euler(0, 0, 1.9));
-  // wing
-  crystal(new THREE.IcosahedronGeometry(0.8, 0), new THREE.Vector3(-0.2, 2.75, 0.55), new THREE.Euler(0.2, 0, -0.3), new THREE.Vector3(1.4, 0.5, 0.35));
-  // S-curved neck
-  const neckCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(1.1, 3.0, 0),
-    new THREE.Vector3(1.6, 3.9, 0),
-    new THREE.Vector3(1.1, 4.8, 0),
-    new THREE.Vector3(1.0, 5.7, 0),
-    new THREE.Vector3(1.5, 6.3, 0),
-  ]);
-  crystal(new THREE.TubeGeometry(neckCurve, 24, 0.2, 6, false));
-  // head + beak
-  crystal(new THREE.IcosahedronGeometry(0.38, 0), new THREE.Vector3(1.6, 6.35, 0));
-  const beak = crystal(new THREE.ConeGeometry(0.16, 0.7, 5), new THREE.Vector3(2.05, 6.15, 0), new THREE.Euler(0, 0, 2.3));
-  beak.material = beak.material.clone();
-  beak.material.color.set(0x2a2f36);
-  beak.material.transmission = 0.3;
-  // legs: one straight, one tucked
-  crystal(new THREE.CylinderGeometry(0.06, 0.06, 2.0, 5), new THREE.Vector3(0.15, 1.0, 0.15));
-  crystal(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 5), new THREE.Vector3(0.3, 1.75, -0.15), new THREE.Euler(0, 0, 1.0));
-  crystal(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 5), new THREE.Vector3(0.55, 1.55, -0.15), new THREE.Euler(0, 0, -0.6));
-  flamingo.position.set(0, 0, 0);
-  scene.add(flamingo);
-
-  // ice plate
-  const plateGeo = new THREE.CylinderGeometry(2.3, 2.6, 0.35, 9);
-  const plate = new THREE.Mesh(plateGeo, new THREE.MeshStandardMaterial({ color: 0xf4f8fb, roughness: 0.55, flatShading: true }));
-  plate.position.y = -0.17;
-  plate.add(new THREE.LineSegments(new THREE.EdgesGeometry(plateGeo), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 })));
-  scene.add(plate);
-
-  // low wall of ice bricks around the plate (staggered courses, like a frozen nest)
-  const brickGeo = new THREE.BoxGeometry(0.95, 0.42, 0.55);
-  const brickMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf2f7fb, roughness: 0.35, transmission: 0.25, thickness: 0.6, flatShading: true,
-  });
-  const COURSES = 3;
-  const PER = 20;
-  const bricks = new THREE.InstancedMesh(brickGeo, brickMat, COURSES * PER);
+  const DOOR_ANGLE = 0.75; // faces the camera's starting orbit angle
+  const brickGeo = new THREE.BoxGeometry(1, 1, 1);
+  const brickEdges = new THREE.EdgesGeometry(brickGeo).attributes.position.array;
+  const matrices = [];
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const sc = new THREE.Vector3(1, 1, 1);
+  const qa = new THREE.Quaternion();
+  const qb = new THREE.Quaternion();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const X = new THREE.Vector3(1, 0, 0);
   const pos = new THREE.Vector3();
-  let bi = 0;
-  for (let c = 0; c < COURSES; c++) {
-    const R = 3.05 - c * 0.12;
-    for (let k = 0; k < PER; k++) {
-      // leave a doorway gap facing the camera's start angle
-      const a = ((k + (c % 2) * 0.5) / PER) * Math.PI * 2;
-      if (Math.abs(Math.atan2(Math.sin(a - 0.75), Math.cos(a - 0.75))) < 0.35) continue;
-      pos.set(Math.sin(a) * R, 0.22 + c * 0.44, Math.cos(a) * R);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a);
-      sc.set(1 - c * 0.08, 1, 1);
-      bricks.setMatrixAt(bi++, m4.compose(pos, q, sc));
+  const sc = new THREE.Vector3();
+  const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+  // dome: rings of bricks shrinking toward the top
+  const R = 2.7;
+  const ROWS = 9;
+  const GAP = 0.06;
+  for (let r = 0; r < ROWS; r++) {
+    const phi = ((r + 0.5) / ROWS) * (Math.PI / 2) * 0.94;
+    const ringR = R * Math.cos(phi);
+    const y = R * Math.sin(phi);
+    const rowH = ((Math.PI / 2) * R) / ROWS;
+    const count = Math.max(5, Math.round((2 * Math.PI * ringR) / 0.85));
+    const len = (2 * Math.PI * ringR) / count;
+    for (let k = 0; k < count; k++) {
+      const a = ((k + (r % 2) * 0.5) / count) * Math.PI * 2;
+      if (y < 1.25 && angDiff(a, DOOR_ANGLE) < 0.36) continue; // doorway
+      pos.set(Math.sin(a) * ringR, y, Math.cos(a) * ringR);
+      qa.setFromAxisAngle(Y, a);
+      qb.setFromAxisAngle(X, -phi);
+      q.copy(qa).multiply(qb);
+      sc.set(len - GAP, rowH - GAP, 0.42);
+      matrices.push(m4.clone().compose(pos, q, sc));
     }
   }
-  bricks.count = bi;
-  scene.add(bricks);
+  // cap stone
+  matrices.push(m4.clone().compose(new THREE.Vector3(0, R - 0.02, 0), new THREE.Quaternion(), new THREE.Vector3(0.7, 0.18, 0.7)));
+
+  // entrance tunnel: half-ring arches stepping outward through the doorway
+  const TR = 0.95;
+  for (let s = 0; s < 4; s++) {
+    const dist = R * 0.82 + s * 0.42;
+    const cx = Math.sin(DOOR_ANGLE) * dist;
+    const cz = Math.cos(DOOR_ANGLE) * dist;
+    const segs = 7;
+    for (let k = 0; k < segs; k++) {
+      const t = ((k + (s % 2) * 0.5 + 0.5) / (segs + 0.5)) * Math.PI;
+      const lx = Math.cos(t) * TR;
+      const ly = Math.sin(t) * TR;
+      pos.set(cx + Math.cos(DOOR_ANGLE) * lx, ly, cz - Math.sin(DOOR_ANGLE) * lx);
+      qa.setFromAxisAngle(Y, DOOR_ANGLE);
+      qb.setFromAxisAngle(new THREE.Vector3(0, 0, 1), t - Math.PI / 2);
+      q.copy(qa).multiply(qb);
+      sc.set(0.4, 0.38, 0.4);
+      matrices.push(m4.clone().compose(pos, q, sc));
+    }
+  }
+
+  const bricks = new THREE.InstancedMesh(brickGeo, ice, matrices.length);
+  const edgePos = new Float32Array(matrices.length * brickEdges.length);
+  const v = new THREE.Vector3();
+  matrices.forEach((mat, i) => {
+    bricks.setMatrixAt(i, mat);
+    for (let j = 0; j < brickEdges.length; j += 3) {
+      v.set(brickEdges[j], brickEdges[j + 1], brickEdges[j + 2]).applyMatrix4(mat);
+      edgePos.set([v.x, v.y, v.z], i * brickEdges.length + j);
+    }
+  });
+  const edgeGeo = new THREE.BufferGeometry();
+  edgeGeo.setAttribute('position', new THREE.BufferAttribute(edgePos, 3));
+  igloo.add(bricks, new THREE.LineSegments(edgeGeo, edgeMat));
+  scene.add(igloo);
+
+  // snowy ground patch under the igloo
+  const fadeCanvas = document.createElement('canvas');
+  fadeCanvas.width = fadeCanvas.height = 256;
+  const fc = fadeCanvas.getContext('2d');
+  const grad = fc.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  fc.fillStyle = grad;
+  fc.fillRect(0, 0, 256, 256);
+  const groundGeo = new THREE.PlaneGeometry(11, 11);
+  const ground = new THREE.Mesh(groundGeo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fadeCanvas), transparent: true, depthWrite: false }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0.005;
+  scene.add(ground);
 
   // snow dust ring around the plate
   const dustCount = 2500;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
     const a = Math.random() * Math.PI * 2;
-    const r = 3 + Math.pow(Math.random(), 2) * 5;
+    const r = 4.2 + Math.pow(Math.random(), 2) * 5;
     dustPos.set([Math.cos(a) * r, Math.random() * 0.25, Math.sin(a) * r], i * 3);
   }
   const dustGeo = new THREE.BufferGeometry();
@@ -169,10 +185,10 @@ export function initScene(canvas) {
   // ---------- camera path driven by scroll ----------
   // [orbit angle, height, distance, lookY]
   const KEYS = [
-    [0.75, 7.5, 17, 2.8],   // intro: hero 3/4 view
-    [-0.35, 3.5, 12, 3.6],  // create: close, low
-    [-1.6, 12, 22, 2],      // archive: high wide
-    [-2.8, 5, 26, 2],       // samples: far side
+    [0.95, 9, 19, 1.2],    // intro: high 3/4 view onto the doorway
+    [-0.35, 3, 11, 1.6],    // create: close, low
+    [-1.6, 12, 22, 1],      // archive: high wide
+    [-2.8, 5, 26, 1],       // samples: far side
   ];
   let scroll = 0;
   let scrollSmooth = 0;
@@ -233,12 +249,9 @@ export function initScene(canvas) {
     look.set(0, ly, 0);
     camera.lookAt(look);
 
-    // flamingo idle + busy pulse
-    const spin = reduceMotion ? 0 : 0.15 + busy * 1.6;
-    flamingo.rotation.y += dt * spin;
-    flamingo.position.y = Math.sin(t * 1.2) * 0.08 + busy * 0.4;
-    ice.emissiveIntensity = busy * (0.35 + Math.sin(t * 6) * 0.15);
-    edgeMat.opacity = 0.55 + busy * 0.4;
+    // igloo glows from inside while an image renders
+    ice.emissiveIntensity = busy * (0.45 + Math.sin(t * 5) * 0.2);
+    edgeMat.opacity = 0.85 + busy * 0.15;
 
     lattice.rotation.y = t * 0.01;
     nodePts.rotation.y = lattice.rotation.y;
