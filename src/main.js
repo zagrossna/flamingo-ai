@@ -15,7 +15,7 @@ const I18N = {
     genHead: 'PORTFOLIO_01 / GENERATOR',
     placeholder: 'a lone research station on a glacier, fog, cinematic light...',
     optStyle: 'STYLE', optModel: 'MODEL',
-    go: 'Create', surprise: 'Random ⟲', again: '↻ AGAIN', open: '↓ OPEN',
+    go: 'Create', again: '↻ AGAIN', open: '↓ OPEN',
     idle: '● IDLE', rendering: '● RENDERING', done: '● DONE', error: '● ERROR',
     errorMsg: 'The image service is busy or did not answer — try again in a moment.',
     archiveHead: 'ARCHIVE_02 / YOUR IMAGES',
@@ -24,8 +24,8 @@ const I18N = {
     connectSub: 'Follow the project and the person behind it.<br />Pick a channel below — use ← → and click the icon to visit.',
     lblGen: 'GENERATOR_01<br>PROMPT → IMAGE', lblCreate: '▸ CLICK TO CREATE',
     lblArchive: 'ARCHIVE_02<br>YOUR IMAGES', lblOpen: '▸ CLICK TO OPEN',
-    s_none: 'raw', s_photo: 'photo', s_anime: 'anime', s_3d: '3d', s_ice: 'frozen', s_neon: 'neon', s_oil: 'oil',
-    m_fast: 'fast', m_hq: 'high quality',
+    s_natural: 'natural', s_ice: 'frozen', s_neon: 'neon', s_anime: 'anime',
+    m_fast: '720', m_hq: '1080', ctrlEnter: 'Ctrl + Enter',
     instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', youtube: 'YouTube',
   },
   fa: {
@@ -38,7 +38,7 @@ const I18N = {
     genHead: 'ساخت تصویر',
     placeholder: 'یه ایستگاه تحقیقاتی تنها روی یخچال، مه، نور سینمایی...',
     optStyle: 'سبک', optModel: 'مدل',
-    go: 'بساز', surprise: 'تصادفی ⟲', again: '↻ دوباره', open: '↓ باز کردن',
+    go: 'بساز', again: '↻ دوباره', open: '↓ باز کردن',
     idle: '● آماده', rendering: '● در حال ساخت', done: '● ساخته شد', error: '● خطا',
     errorMsg: 'سرویس تصویر الان شلوغه یا جواب نداد — کمی بعد دوباره امتحان کن.',
     archiveHead: 'آرشیو / عکس‌های تو',
@@ -47,13 +47,13 @@ const I18N = {
     connectSub: 'پروژه و سازنده‌اش رو دنبال کن.<br />یه شبکه رو از پایین انتخاب کن و روی آیکون کلیک کن.',
     lblGen: 'سازنده<br>متن ← تصویر', lblCreate: '▸ برای ساخت کلیک کن',
     lblArchive: 'آرشیو<br>عکس‌های تو', lblOpen: '▸ برای باز کردن کلیک کن',
-    s_none: 'خام', s_photo: 'عکس', s_anime: 'انیمه', s_3d: 'سه‌بعدی', s_ice: 'یخی', s_neon: 'نئون', s_oil: 'رنگ روغن',
-    m_fast: 'سریع', m_hq: 'باکیفیت',
+    s_natural: 'طبیعی', s_ice: 'یخی', s_neon: 'نئون', s_anime: 'انیمه',
+    m_fast: '720', m_hq: '1080', ctrlEnter: 'Ctrl + Enter',
     instagram: 'اینستاگرام', facebook: 'فیسبوک', x: 'ایکس / توییتر', youtube: 'یوتیوب',
   },
 };
-let lang = (() => { try { return localStorage.getItem('flamingo-lang') || 'fa'; } catch { return 'fa'; } })();
-if (!I18N[lang]) lang = 'fa';
+// every visit starts in English; the globe switches to Persian for that visit
+let lang = 'en';
 const T = (k) => I18N[lang][k] ?? I18N.en[k] ?? k;
 const langHooks = [];
 function applyLang() {
@@ -73,7 +73,6 @@ function applyLang() {
 }
 document.getElementById('lang-toggle').onclick = () => {
   lang = lang === 'fa' ? 'en' : 'fa';
-  try { localStorage.setItem('flamingo-lang', lang); } catch {}
   applyLang();
 };
 
@@ -137,30 +136,17 @@ document.addEventListener('click', (e) => {
 });
 
 const STYLES = [
-  { id: 'none', label: 'raw', suffix: '' },
-  { id: 'photo', label: 'photo', suffix: ', ultra realistic photograph, 35mm, cinematic lighting' },
-  { id: 'anime', label: 'anime', suffix: ', anime style, vibrant colors, detailed background' },
-  { id: '3d', label: '3d', suffix: ', 3d render, octane, soft studio light, highly detailed' },
-  { id: 'ice', label: 'frozen', suffix: ', made of translucent ice and glass, frosty, cold blue light' },
-  { id: 'neon', label: 'neon', suffix: ', synthwave, neon pink glow, retro futuristic' },
-  { id: 'oil', label: 'oil', suffix: ', oil painting, thick brush strokes' },
+  { id: 'natural', suffix: ', natural light, realistic, true-to-life colors, fine detail, photographic' },
+  { id: 'ice', suffix: ', made of translucent ice and glass, frosty, cold blue light' },
+  { id: 'neon', suffix: ', synthwave, neon pink glow, retro futuristic' },
+  { id: 'anime', suffix: ', anime style, vibrant colors, detailed background' },
 ];
-// Cloudflare FLUX.1 schnell: always 1024×1024; 'fast' = 4 steps, 'hq' = 8 steps
+// Cloudflare FLUX.1 schnell; '720' = 4 quick steps, '1080' = 8 steps (its sharpest)
 const MODELS = [{ id: 'fast' }, { id: 'hq' }];
 
-const RANDOM_PROMPTS = [
-  'a lone research station on a glacier, fog, cinematic light',
-  'a cube of clear ice with a glowing core, studio render',
-  'snowy mountain range at blue hour, ultra wide, misty',
-  'cyberpunk tehran street in the rain, neon signs, cinematic',
-  'ancient persian garden covered in snow, miniature painting',
-  'underwater city with bioluminescent coral towers',
-  'a cat wearing samurai armor, dramatic portrait',
-  'a frozen waterfall inside a cave, light beams, 8k',
-];
 
 
-const state = { style: 'none', model: 'fast', history: loadHistory() };
+const state = { style: 'natural', model: 'fast', history: loadHistory() };
 
 // All generation goes through our own /api/image (Vercel function → Cloudflare) so the token stays server-side.
 function buildUrl({ prompt, seed, model }) {
@@ -198,7 +184,9 @@ function renderChips(el, items, key, labelFn = (i) => i.id) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'chip' + (state[key] === it.id ? ' on' : '');
-    b.textContent = labelFn(it);
+    b.dataset.id = it.id;
+    b.innerHTML = '<i></i><span></span>';
+    b.querySelector('span').textContent = labelFn(it);
     b.onclick = () => { state[key] = it.id; renderChips(el, items, key, labelFn); };
     el.appendChild(b);
   }
@@ -244,7 +232,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
   frame.classList.remove('done');
   frame.style.aspectRatio = '1 / 1';
   img.classList.remove('ready');
-  meta.textContent = `SEED ${seed} · 1024² · ${state.model.toUpperCase()}`;
+  meta.textContent = `SEED ${seed} · ${T('m_' + state.model)} · ${T('s_' + state.style).toUpperCase()}`;
   requestAnimationFrame(() => panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' }));
 
   const loader = new Image();
@@ -276,10 +264,6 @@ function finish() {
 $('form').addEventListener('submit', (e) => { e.preventDefault(); generate(); });
 promptEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) generate(); });
 $('again').onclick = () => generate();
-$('surprise').onclick = () => {
-  promptEl.value = RANDOM_PROMPTS[(Math.random() * RANDOM_PROMPTS.length) | 0];
-  promptEl.focus();
-};
 
 // ---------- history ----------
 function loadHistory() {
