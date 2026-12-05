@@ -286,7 +286,12 @@ scene.onCrystal(openPanel);
 document.querySelectorAll('.gen-close').forEach((b) => (b.onclick = closePanel));
 document.addEventListener('keydown', (e) => e.key === 'Escape' && lb.classList.contains('hidden') && closePanel());
 // the panels belong to the crystal stage: leaving it closes them
-new MutationObserver(() => { if (document.body.dataset.stage !== '1') closePanel(); })
+// each panel lives in its crystal's stage: leaving that stage closes it
+const PANEL_STAGE = { create: '1', archive: '2' };
+new MutationObserver(() => {
+  const st = document.body.dataset.stage;
+  Object.entries(panels).forEach(([k, el]) => { if (el.classList.contains('open') && PANEL_STAGE[k] !== st) closePanel(); });
+})
   .observe(document.body, { attributes: true, attributeFilter: ['data-stage'] });
 
 // ---------- final stage: social links ----------
@@ -313,7 +318,7 @@ const step = (d) => { car = (car + d + SOCIALS.length) % SOCIALS.length; renderC
 $('car-prev').onclick = () => step(-1);
 $('car-next').onclick = () => step(1);
 document.addEventListener('keydown', (e) => {
-  if (document.body.dataset.stage !== '3') return;
+  if (document.body.dataset.stage !== '4') return;
   if (e.key === 'ArrowLeft') step(-1);
   if (e.key === 'ArrowRight') step(1);
 });

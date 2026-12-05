@@ -14,7 +14,7 @@ import { RGBShiftShader } from 'three/examples/jsm/shaders/RGBShiftShader.js';
 //   2 history – a tunnel of rotating ice rings toward a glowing core
 //   3 gallery – a stepped pedestal with a particle-cloud igloo
 // Section boundaries are crossed with an RGB-split glitch + white flash.
-const SECTION_IDS = ['intro', 'create', 'history', 'gallery'];
+const SECTION_IDS = ['intro', 'create', 'archive', 'history', 'gallery'];
 const TAU = Math.PI * 2;
 
 export function initScene(canvas) {
@@ -191,16 +191,19 @@ export function initScene(canvas) {
   const crystals = [
     { pos: [0, 0, 0], scale: [1.5, 2.1, 1.3], seed: 1 },
     { pos: [-4.8, 1.8, -3], scale: [0.7, 0.95, 0.6], seed: 7 },
-    { pos: [4.8, 1.0, -3], scale: [0.55, 0.8, 0.5], seed: 13 },
-    // the archive stone, below the generator
-    { pos: [0.5, -3.45, 1.2], scale: [1.05, 1.35, 0.95], seed: 21 },
-  ].map(({ pos, scale, seed }, i) => {
+    { pos: [4.6, -1.6, -2], scale: [0.55, 0.8, 0.5], seed: 13 },
+    // stage 2: the archive stone, the next stop below the generator
+    { pos: [0, 0, 0], scale: [1.45, 1.9, 1.25], seed: 21, stage: 2 },
+    { pos: [4.6, 2.0, -3.5], scale: [0.6, 0.85, 0.55], seed: 31, stage: 2 },
+    { pos: [-4.4, -1.8, -2.5], scale: [0.5, 0.7, 0.45], seed: 37, stage: 2 },
+  ].map(({ pos, scale, seed, stage = 1 }, i) => {
     const m = new THREE.Mesh(crystalGeo(seed), i === 3 ? crystalMat.clone() : crystalMat);
     m.userData.size = new THREE.Vector3(...scale);
     m.position.set(...pos);
     m.scale.set(...scale);
     m.userData.base = m.position.clone();
-    S1.add(m);
+    m.userData.stage = stage;
+    stages[stage].add(m);
     return m;
   });
   // signs frozen inside the two clickable crystals
@@ -230,20 +233,26 @@ export function initScene(canvas) {
   frozenSign((c) => {
     // a 2x2 grid of little frames: "your pictures"
     for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) roundRect(c, 78 + x * 54, 78 + y * 54, 46, 46, 8), c.fill();
-  }, 0.85, crystals[3]);
+  }, 1.1, crystals[3]);
   const CLICKABLE = { 0: 'create', 3: 'archive' };
   const crystalLabels = [
     mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl'),
     mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
-    mkLabel('ARCHIVE_02<br>▸ YOUR IMAGES', 'tag tr'),
+    mkLabel('▸ CLICK TO CREATE', 'tag br'),
+    mkLabel('ARCHIVE_02<br>YOUR IMAGES', 'tag tl'),
+    mkLabel('SAVED&nbsp;&nbsp;LOCAL<br>FORMAT&nbsp;JPEG', 'tag tr'),
+    mkLabel('▸ CLICK TO OPEN', 'tag br'),
   ];
   // [crystal index, local anchor in world units]
-  const crystalAnchors = [[0, new THREE.Vector3(-1.4, 1.9, 0)], [0, new THREE.Vector3(1.5, 1.4, 0)], [3, new THREE.Vector3(1.0, 0.3, 0)]];
+  const crystalAnchors = [
+    [0, new THREE.Vector3(-1.4, 1.9, 0)], [0, new THREE.Vector3(1.5, 1.4, 0)], [0, new THREE.Vector3(1.3, -1.7, 0)],
+    [3, new THREE.Vector3(-1.4, 1.8, 0)], [3, new THREE.Vector3(1.5, 1.3, 0)], [3, new THREE.Vector3(1.3, -1.6, 0)],
+  ];
 
   // =========================================================
   // STAGE 2 — ice-ring tunnel
   // =========================================================
-  const S2 = stages[2];
+  const S2 = stages[3];
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xa7b3bf, roughness: 0.5, metalness: 0.08, emissive: 0x9cc7ff, emissiveIntensity: 0.04 });
   const rings = [];
   const r2 = mulberry32(11);
@@ -282,7 +291,7 @@ export function initScene(canvas) {
   // =========================================================
   // STAGE 3 — pedestal + particle igloo
   // =========================================================
-  const S3 = stages[3];
+  const S3 = stages[4];
   const stepMat = new THREE.MeshStandardMaterial({ color: 0x76808b, roughness: 0.5, metalness: 0.25 });
   [[8, 0], [5.8, 0.4], [3.6, 0.8]].forEach(([r, y]) => {
     const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.4, 96), stepMat);
@@ -339,10 +348,10 @@ export function initScene(canvas) {
   let onCrystal = () => {};
   const overUI = (el) => el && el.closest && el.closest('button, a, input, textarea, .gen-panel, .card, #lightbox');
   function hitCrystal(e) {
-    if (current !== 1) return false;
+    if (current !== 1 && current !== 2) return false;
     ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(crystals, false).find((h) => CLICKABLE[crystals.indexOf(h.object)]);
+    const hit = ray.intersectObjects(crystals.filter((c) => c.userData.stage === current), false).find((h) => CLICKABLE[crystals.indexOf(h.object)]);
     return hit ? hit.object : null;
   }
   addEventListener('pointermove', (e) => {
@@ -481,8 +490,9 @@ export function initScene(canvas) {
       brickLabels.forEach((el) => (el.style.opacity = 0));
     }
 
-    if (stage === 1) {
+    if (stage === 1 || stage === 2) {
       crystals.forEach((c, i) => {
+        if (c.userData.stage !== stage) return;
         const u = c.userData;
         u.kick = (u.kick || 0) * Math.exp(-dt * 3);
         u.hover = (u.hover || 0) + ((hoverCrystal && hoverCrystal === CLICKABLE[i] ? 1 : 0) - (u.hover || 0)) * (1 - Math.exp(-dt * 8));
@@ -501,18 +511,18 @@ export function initScene(canvas) {
       });
       const c0 = crystals[0].userData;
       crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1) + c0.hover * 0.12 + c0.kick * 0.5;
-      const ang = -0.25 + local * 0.6;
-      // framed to hold both clickable stones: the generator and, below it, the archive
-      const dist = lerp(13, 11.6, local);
-      pos.set(Math.sin(ang) * dist, lerp(0.2, -0.9, local), Math.cos(ang) * dist);
-      look.set(0, -1.45, 0);
+      const ang = stage === 1 ? -0.25 + local * 0.6 : 0.3 - local * 0.6;
+      const dist = lerp(10, 8.2, local);
+      pos.set(Math.sin(ang) * dist, 0.4 + local * 0.8, Math.cos(ang) * dist);
+      look.set(0, 0, 0);
       crystalLabels.forEach((el, i) => {
         const [ci, anchor] = crystalAnchors[i];
+        if (crystals[ci].userData.stage !== stage) { el.style.opacity = 0; return; }
         place(el, crystals[ci].localToWorld(pv.copy(anchor).divide(crystals[ci].scale)).clone(), labelA);
       });
     } else crystalLabels.forEach((el) => (el.style.opacity = 0));
 
-    if (stage === 2) {
+    if (stage === 3) {
       rings.forEach((r, i) => {
         r.rotation.z += dt * r.userData.spin * (1 + busy * 4 + speed * 6);
         // rings sway slightly off-axis, more when you scroll fast
@@ -524,7 +534,7 @@ export function initScene(canvas) {
       look.set(0, 0, pos.z - 12);
     }
 
-    if (stage === 3) {
+    if (stage === 4) {
       figure.userData.spin = (figure.userData.spin || 0) + dt * (0.25 + vel * 1.5);
       figure.rotation.y = figure.userData.spin;
       figure.position.y = 1.6 + Math.sin(t) * 0.12;
