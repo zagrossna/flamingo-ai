@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Flamingo AI — تولید تصویر با هوش مصنوعی</title>
+  <meta name="description" content="Flamingo AI: با یک پرامپت، تصویر بسازید." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦩</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600;800&family=JetBrains+Mono:wght@300;400;600&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <canvas id="bg"></canvas>
+  <div class="grain"></div>
+
+  <!-- HUD -->
+  <header class="hud hud-top">
+    <a href="#intro" class="brand" dir="ltr"><span class="dot"></span>FLAMINGO<b>.AI</b></a>
+    <nav dir="ltr">
+      <a href="#create" data-scramble>[ CREATE ]</a>
+      <a href="#history" data-scramble>[ ARCHIVE ]</a>
+      <a href="#gallery" data-scramble>[ SAMPLES ]</a>
+    </nav>
+  </header>
+  <div class="hud hud-bottom" dir="ltr">
+    <span id="coords">X 0.000 / Y 0.000</span>
+    <span class="progress"><i id="progress-bar"></i></span>
+    <span id="section-label">00 — INTRO</span>
+  </div>
+  <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+
+  <main>
+    <!-- 00 intro -->
+    <section id="intro" class="panel intro">
+      <p class="mono-label" dir="ltr" data-scramble>// GENERATIVE IMAGE LAB — EST. 2026</p>
+      <h1>
+        <span class="line">رؤیا رو بنویس،</span>
+        <span class="line accent">فلامینگو می‌سازدش.</span>
+      </h1>
+      <p class="lead">یک پرامپت. یک تصویر. در چند ثانیه.</p>
+      <a href="#create" class="scroll-cue" dir="ltr"><span></span>SCROLL TO ENTER</a>
+    </section>
+
+    <!-- 01 create -->
+    <section id="create" class="panel">
+      <div class="console">
+        <div class="console-head" dir="ltr">
+          <span>01 / PROMPT_CONSOLE</span>
+          <span class="status" id="status">● IDLE</span>
+        </div>
+
+        <form id="form">
+          <textarea id="prompt" rows="3" placeholder="a pink flamingo frozen inside a block of glacier ice, cinematic light..." required></textarea>
+
+          <div class="opts">
+            <div class="opt">
+              <label dir="ltr">STYLE</label>
+              <div id="styles" class="chips" dir="ltr"></div>
+            </div>
+            <div class="opt">
+              <label dir="ltr">RATIO</label>
+              <div id="ratios" class="chips" dir="ltr"></div>
+            </div>
+            <div class="opt">
+              <label dir="ltr">MODEL</label>
+              <div id="models" class="chips" dir="ltr"></div>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="button" id="surprise" class="btn ghost">🎲 تصادفی</button>
+            <button type="submit" id="go" class="btn primary"><span class="label">بساز ←</span><span class="spinner"></span></button>
+          </div>
+        </form>
+      </div>
+
+      <div id="result" class="result hidden">
+        <div class="frame">
+          <img id="result-img" alt="" />
+          <div class="scan"></div>
+          <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        </div>
+        <div class="result-bar" dir="ltr">
+          <code id="result-meta"></code>
+          <div>
+            <button id="again" class="btn ghost">↻ AGAIN</button>
+            <a id="download" class="btn ghost" target="_blank" rel="noopener">↓ OPEN</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 history -->
+    <section id="history" class="panel list">
+      <h2 dir="ltr"><span>02</span> ARCHIVE <small>ساخته‌های تو</small></h2>
+      <div id="history-grid" class="grid"></div>
+      <p id="history-empty" class="empty">هنوز چیزی نساختی. از کنسول بالا شروع کن.</p>
+    </section>
+
+    <!-- 03 gallery -->
+    <section id="gallery" class="panel list">
+      <h2 dir="ltr"><span>03</span> SAMPLES <small>الهام بگیر</small></h2>
+      <div id="gallery-grid" class="grid"></div>
+    </section>
+
+    <footer class="foot" dir="ltr">
+      <span>FLAMINGO.AI © 2026</span>
+      <span>BUILT WITH THREE.JS · IMAGES BY POLLINATIONS</span>
+    </footer>
+  </main>
+
+  <div id="lightbox" class="hidden"><img alt="" /><p dir="ltr"></p></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
