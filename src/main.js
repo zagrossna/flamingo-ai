@@ -88,6 +88,9 @@ scrollTo(0, 0);
   const pct = document.getElementById('loader-pct');
   const bar = document.getElementById('loader-bar');
   const actions = document.querySelector('.loader-actions');
+  const loaderEl = document.getElementById('loader');
+  const brand = loaderEl.querySelector('.loader-brand');
+  brand.innerHTML = [...brand.textContent].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('');
   const buttons = actions.querySelectorAll('button');
   let p = 0;
   let assetsReady = false;
@@ -97,6 +100,8 @@ scrollTo(0, 0);
     p = Math.min(cap, p + Math.max(1, (cap - p) * 0.08));
     pct.textContent = String(Math.floor(p)).padStart(3, '0');
     bar.style.width = p + '%';
+    // the mist thins as it loads, and the igloo shows through
+    loaderEl.style.setProperty('--m', (1 - (p / 100) * 0.6).toFixed(3));
     if (p >= 100) {
       clearInterval(t);
       actions.classList.add('ready');
@@ -405,6 +410,19 @@ document.addEventListener('keydown', (e) => {
 renderCarousel();
 langHooks.push(renderCarousel);
 applyLang();
+
+// ---------- sound follows the scene ----------
+{
+  let lastHover = null, lastT = 0, crossing = false;
+  scene.onFrame((speed, stage, p, hover) => {
+    const now = performance.now();
+    if (now - lastT > 100) { lastT = now; sound.motion(speed, stage); }
+    // one whoosh per pass through a stage boundary
+    if (p > 0.15 && p < 0.85 && !crossing) { crossing = true; sound.whoosh(0.1 + Math.min(speed, 2) * 0.05); }
+    if (p === 0 || p >= 0.98) crossing = false;
+    if (hover !== lastHover) { if (hover) sound.ice(); lastHover = hover; }
+  });
+}
 
 // ---------- smooth, inertial page scrolling ----------
 // The wheel moves a target; the page glides toward it every frame, so a mouse

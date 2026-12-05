@@ -56,13 +56,28 @@ body:not([data-stage="0"]) .bg-text { opacity: .32; }
 /* ---------- loader ---------- */
 #loader {
   position: fixed; inset: 0; z-index: 50;
-  background: rgba(179, 185, 194, .6);
-  backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px);
+  --m: 1;
+  background: rgba(190, 196, 204, calc(.25 + .7 * var(--m)));
+  backdrop-filter: blur(calc(6px + 34px * var(--m))); -webkit-backdrop-filter: blur(calc(6px + 34px * var(--m)));
   display: flex; align-items: center; justify-content: center;
   font-family: var(--mono); color: #fff;
   transition: opacity 1.4s ease, visibility 0s 1.4s;
 }
 #loader.gone { opacity: 0; visibility: hidden; }
+#loader.gone .loader-inner { transform: translateY(-14px) scale(.98); filter: blur(6px); }
+.loader-inner { position: relative; z-index: 1; transition: transform 1.4s cubic-bezier(.2,.7,.2,1), filter 1.4s; }
+/* drifting mist banks behind the counter */
+#loader::before, #loader::after {
+  content: ''; position: absolute; inset: -20%; pointer-events: none;
+  background: radial-gradient(40% 30% at 30% 60%, rgba(255,255,255,.55), transparent 70%),
+              radial-gradient(35% 25% at 70% 40%, rgba(255,255,255,.45), transparent 70%);
+  opacity: calc(.3 + .7 * var(--m)); animation: mist 14s ease-in-out infinite alternate;
+}
+#loader::after { animation-duration: 19s; animation-direction: alternate-reverse; transform: scaleX(-1); }
+@keyframes mist { from { translate: -6% 0; } to { translate: 6% -3%; } }
+.loader-brand i { font-style: normal; display: inline-block; opacity: 0; transform: translateY(8px); filter: blur(4px);
+  animation: brandIn .9s cubic-bezier(.2,.7,.2,1) forwards; animation-delay: calc(var(--i) * 60ms + 200ms); }
+@keyframes brandIn { to { opacity: 1; transform: none; filter: none; } }
 .loader-inner { display: flex; flex-direction: column; align-items: center; gap: 22px; width: min(420px, 86vw); }
 .loader-brand { font-size: 13px; letter-spacing: .4em; font-weight: 800; }
 .loader-pct { font-size: clamp(64px, 14vw, 140px); font-weight: 300; letter-spacing: -.04em; line-height: 1; }

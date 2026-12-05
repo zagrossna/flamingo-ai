@@ -21,8 +21,12 @@ const TAU = Math.PI * 2;
 export function initScene(canvas) {
   const FOG = new THREE.Color(0xb3b9c2);
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+  // phones and small machines start lighter; the frame-time watchdog in tick() lowers it further if needed
+  const LOW = matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 8) <= 4 || Math.min(screen.width, screen.height) < 700;
+  const MAX_PR = LOW ? 1.25 : 1.75;
+  let pixelRatio = Math.min(devicePixelRatio, MAX_PR);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(pixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.9;
 
@@ -100,7 +104,7 @@ export function initScene(canvas) {
     h -= 0.7 * smoothstep(6, 14, d) * (1 - smoothstep(14, 30, d));
     return h;
   };
-  const tGeo = new THREE.PlaneGeometry(340, 340, 300, 300);
+  const tGeo = new THREE.PlaneGeometry(340, 340, LOW ? 170 : 300, LOW ? 170 : 300);
   tGeo.rotateX(-Math.PI / 2);
   const tp = tGeo.attributes.position;
   for (let i = 0; i < tp.count; i++) {
@@ -215,7 +219,7 @@ export function initScene(canvas) {
   bTex.needsUpdate = true;
   const brickMesh = new THREE.InstancedMesh(
     new RoundedBoxGeometry(1, 1, 1, 3, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x6f7984, roughness: 0.92, bumpMap: bTex, bumpScale: 3 }),
+    new THREE.MeshStandardMaterial({ color: 0x939ca6, roughness: 0.92, bumpMap: bTex, bumpScale: 3 }),
     bricks.length
   );
   const white = new THREE.Color(1, 1, 1);
@@ -307,6 +311,13 @@ export function initScene(canvas) {
     l2.position.set(-4, -2, 3);
     stages[k].add(l, l2);
   });
+  // a cool light that follows the cursor, so the crystal facets catch it as you move
+  const cursorLights = [1, 2].map((k) => {
+    const l = new THREE.PointLight(0xdcecff, 0, 14, 2);
+    stages[k].add(l);
+    return l;
+  });
+  const cursorPt = new THREE.Vector3();
   const crystalLabels = [
     mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl', 'lblGen'),
     mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
@@ -421,13 +432,53 @@ export function initScene(canvas) {
   // =========================================================
   // shared: falling snow that follows the camera
   // =========================================================
-  const SN = 1600;
-  const snowPos = new Float32Array(SN * 3);
-  for (let i = 0; i < SN; i++) snowPos.set([(Math.random() - 0.5) * 40, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 40], i * 3);
+  // GPU-animated flakes in a box around the camera: three size tiers (fine dust,
+  // flakes, a few big soft ones close to the lens), blown by wind and by scrolling.
+  const SN = LOW ? 1100 : 2600;
+  const snowPos = new Float32Array(SN * 3), snowSize = new Float32Array(SN), snowSeed = new Float32Array(SN);
+  for (let i = 0; i < SN; i++) {
+    snowPos.set([(Math.random() - 0.5) * 40, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 40], i * 3);
+    const r = Math.random();
+    snowSize[i] = r < 0.7 ? 0.03 + Math.random() * 0.025 : r < 0.96 ? 0.065 + Math.random() * 0.04 : 0.16 + Math.random() * 0.1;
+    snowSeed[i] = Math.random();
+  }
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0.85, depthWrite: false }));
+  snowGeo.setAttribute('aSize', new THREE.BufferAttribute(snowSize, 1));
+  snowGeo.setAttribute('aSeed', new THREE.BufferAttribute(snowSeed, 1));
+  const snowMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uFall: { value: 0 }, uWind: { value: 0 }, uPx: { value: 1000 }, uOpacity: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute float aSize; attribute float aSeed;
+      uniform float uTime, uFall, uWind, uPx, uOpacity;
+      varying float vA;
+      void main() {
+        vec3 p = position;
+        float s = aSeed * 6.2831;
+        p.y = mod(p.y - uFall * (0.55 + aSeed * 0.8) + 12.0, 24.0) - 12.0;
+        p.x = mod(p.x + uWind * (0.6 + aSeed * 0.8) + sin(uTime * (0.5 + aSeed) + s) * 0.45 + 20.0, 40.0) - 20.0;
+        p.z = mod(p.z + cos(uTime * 0.4 + s * 3.0) * 0.4 + uWind * 0.15 + 20.0, 40.0) - 20.0;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float d = -mv.z;
+        gl_PointSize = clamp(aSize * uPx / max(d, 0.4), 1.0, 90.0);
+        // fade very close (out of focus) and far (into the fog) flakes; big ones stay faint
+        vA = uOpacity * smoothstep(0.35, 1.6, d) * (1.0 - smoothstep(12.0, 20.0, d)) * (aSize > 0.14 ? 0.3 : 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vA;
+      void main() {
+        float r = length(gl_PointCoord - 0.5);
+        float a = smoothstep(0.5, 0.12, r);
+        gl_FragColor = vec4(vec3(1.0), a * vA);
+      }`,
+  });
+  const snow = new THREE.Points(snowGeo, snowMat);
+  snow.frustumCulled = false;
   scene.add(snow);
+  const SNOW_OPACITY = [1, 0.55, 0.55, 0.35, 0.7];
+  let fall = 0, wind = 0;
 
   // =========================================================
   // rendering: one camera per stage; between stages both are drawn and
@@ -440,6 +491,7 @@ export function initScene(canvas) {
     scene.fog.density = k === 0 ? 0.0125 : 0.03;
     scene.environmentIntensity = k === 0 ? 0.25 : 1;
     snow.position.copy(cams[k].position);
+    snowMat.uniforms.uOpacity.value = SNOW_OPACITY[k];
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.render(scene, cams[k]);
@@ -506,7 +558,7 @@ export function initScene(canvas) {
   const stagePass = new StagePass();
   const composer = new EffectComposer(renderer);
   composer.addPass(stagePass);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.7, 0.5, 1.6);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(LOW ? 256 : 512, LOW ? 256 : 512), 0.7, 0.5, 1.6);
   composer.addPass(bloom);
   const rgb = new ShaderPass(RGBShiftShader);
   rgb.uniforms.amount.value = 0;
@@ -570,6 +622,7 @@ export function initScene(canvas) {
       c.fov = c.aspect < 0.8 ? 55 : 38;
       c.updateProjectionMatrix();
     });
+    snowMat.uniforms.uPx.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(THREE.MathUtils.degToRad(cams[0].fov / 2)));
     measure();
   }
   addEventListener('resize', resize);
@@ -578,6 +631,8 @@ export function initScene(canvas) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clock = new THREE.Clock();
   let sy = scrollY, sv = 0; // spring-smoothed scroll position and its velocity
+  const perf = { sum: 0, n: 0 };
+  let onFrame = () => {};
   let vel = 0, speed = 0; // smoothed scroll speed in screens/second
   let t = 0, dt = 0, frame = 0, intro = 0;
   let busy = 0, busyT = 0;
@@ -617,7 +672,7 @@ export function initScene(canvas) {
       brickMesh.setMatrixAt(i, m4.compose(b.cur, qTmp, b.s));
       // some of the lifted bricks light up like clear ice catching the glow
       const lit = b.r3 > 0.72 ? smoothstep(0.3, 0.9, o) * (0.5 + b.r1 * 0.5) : 0;
-      cTmp.setScalar(1 + lit * 1.8);
+      cTmp.setScalar(1 + lit * 0.9);
       cTmp.b += lit * 0.35;
       brickMesh.setColorAt(i, cTmp);
     });
@@ -628,7 +683,7 @@ export function initScene(canvas) {
       if (m.position.x > 36) m.position.x = -36;
       m.material.rotation = Math.sin(t * 0.05 + m.userData.v * 9) * 0.1;
     });
-    const k = (1.6 + open * 0.2 + busy * 1.5) * (1 - dive * 0.45);
+    const k = (1.6 - open * 0.5 + busy * 1.5) * (1 - dive * 0.45);
     innerGlow.material.color.setScalar(k);
     tunnelGlow.material.color.setScalar(k);
     iglooLight.intensity = 2 + open * 3 + busy * 6;
@@ -657,7 +712,10 @@ export function initScene(canvas) {
       u.body.rotation.y = u.spin;
       // scrolling tips the crystals like objects floating in water
       u.tilt = (u.tilt || 0) + (vel * (0.35 - (i % 3) * 0.08) - (u.tilt || 0)) * (1 - Math.exp(-dt * 2.5));
-      c.rotation.x = Math.sin(t * 0.3 + i) * 0.12 + u.tilt;
+      // each crystal turns a little toward the cursor; the clickable one more, more when hovered
+      const turn = CLICKABLE[i] ? 0.32 + u.hover * 0.2 : 0.14;
+      c.rotation.x = Math.sin(t * 0.3 + i) * 0.12 + u.tilt + mouseS.y * turn * 0.6;
+      c.rotation.y = mouseS.x * turn;
       c.rotation.z = Math.sin(t * 0.23 + i * 3) * 0.06 - u.tilt * 0.4;
       // crystals stay in frame (the transition is what reveals them); scrolling only drifts them
       const rise = (0.5 - clamp(local, -0.25, 1.25)) * 1.8;
@@ -669,6 +727,13 @@ export function initScene(canvas) {
         u.sign.material.opacity = 0.85 + u.hover * 0.15;
       }
     });
+    // cursor light: on a plane between the camera and the crystal
+    const cl = cursorLights[stage - 1];
+    const cam = cams[stage];
+    cursorPt.set(mouseS.x, -mouseS.y, 0.5).unproject(cam).sub(cam.position).normalize();
+    cursorPt.multiplyScalar(cam.position.length() * 0.7).add(cam.position);
+    cl.position.lerp(cursorPt, 1 - Math.exp(-dt * 6));
+    cl.intensity += ((hoverCrystal ? 34 : 18) - cl.intensity) * (1 - Math.exp(-dt * 4));
     const ang = stage === 1 ? -0.25 + local * 0.6 : 0.3 - local * 0.6;
     const dist = lerp(10, 8.2, local);
     pos.set(Math.sin(ang) * dist, 0.4 + local * 0.8, Math.cos(ang) * dist);
@@ -813,18 +878,24 @@ export function initScene(canvas) {
     rgb.uniforms.angle.value = t * 3;
     updateLabels(stage, open, 1 - Math.sin(p * Math.PI));
 
-    // snow
+    // snow: steady fall plus gusts; scrolling down sends it rushing up past the lens
     if (!reduce) {
-      const sp = snowGeo.attributes.position;
-      for (let s = 0; s < SN; s++) {
-        let y = sp.getY(s) - dt * (0.5 + (s % 5) * 0.12);
-        if (y < -12) y = 12;
-        sp.setY(s, y);
-        sp.setX(s, sp.getX(s) + dt * (0.35 + Math.sin(t * 0.5 + s) * 0.2));
-        if (sp.getX(s) > 20) sp.setX(s, -20);
-      }
-      sp.needsUpdate = true;
+      fall += dt * (0.55 + Math.sin(t * 0.21) * 0.12) - vel * dt * 2.2;
+      wind += dt * (0.35 + Math.max(0, Math.sin(t * 0.13)) * 0.6 + speed * 1.8);
     }
+    snowMat.uniforms.uTime.value = t;
+    snowMat.uniforms.uFall.value = fall;
+    snowMat.uniforms.uWind.value = wind;
+
+    // frame-time watchdog: if frames are slow for a few seconds, render fewer pixels
+    if (frame > 120 && pixelRatio > 1 && !document.hidden && dt < 0.05) {
+      perf.sum += dt; perf.n++;
+      if (perf.n >= 150) {
+        if (perf.sum / perf.n > 1 / 40) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
+        perf.sum = 0; perf.n = 0;
+      }
+    }
+    onFrame(speed, current, p, hoverCrystal);
 
     glowMats.forEach((mat) => {
       if (mat === innerGlow.material || mat === tunnelGlow.material || mat === core.material) return;
@@ -840,6 +911,7 @@ export function initScene(canvas) {
     setBusy(v) { busyT = v ? 1 : 0; },
     onCrystal(fn) { onCrystal = fn; },
     onSocial(fn) { onSocial = fn; },
+    onFrame(fn) { onFrame = fn; },
     setSocial(i) {
       if (i === activeIcon) return;
       activeIcon = i;
