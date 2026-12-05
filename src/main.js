@@ -44,7 +44,7 @@ scrollTo(0, 0);
 const soundBtn = document.getElementById('sound-toggle');
 function setSoundUi() {
   soundBtn.classList.toggle('on', sound.on);
-  soundBtn.querySelector('span').textContent = sound.on ? 'SOUND ON' : 'SOUND OFF';
+  soundBtn.querySelector('span').textContent = sound.on ? 'Sound: On' : 'Sound: Off';
 }
 soundBtn.onclick = () => {
   sound.on ? sound.disable() : sound.enable();
@@ -75,25 +75,25 @@ const RATIOS = [
 const MODELS = [{ id: 'fast' }, { id: 'flux' }];
 
 const RANDOM_PROMPTS = [
-  'a pink flamingo frozen inside a block of glacier ice, cinematic light',
-  'a crystal flamingo standing on a frozen lake under the northern lights',
-  'ancient persian garden with flamingos, golden hour, miniature painting',
+  'a lone research station on a glacier, fog, cinematic light',
+  'a cube of clear ice with a glowing core, studio render',
+  'snowy mountain range at blue hour, ultra wide, misty',
   'cyberpunk tehran street in the rain, neon signs, cinematic',
-  'a tiny astronaut flamingo floating among pastel planets',
+  'ancient persian garden covered in snow, miniature painting',
   'underwater city with bioluminescent coral towers',
   'a cat wearing samurai armor, dramatic portrait',
-  'a minimal white research station on an ice field, foggy, wireframe overlay',
+  'a frozen waterfall inside a cave, light beams, 8k',
 ];
 
 const GALLERY = [
-  { p: 'a pink flamingo standing in a misty frozen lake at sunrise, cinematic', seed: 11 },
-  { p: 'crystal flamingo sculpture made of ice, studio lighting, 3d render', seed: 22 },
-  { p: 'neon flamingo sign glowing over a snowy city street at night', seed: 33 },
-  { p: 'flock of flamingos flying over white salt flats, aerial photography', seed: 44 },
-  { p: 'origami flamingo made of pink paper on a white table', seed: 55 },
-  { p: 'flamingo astronaut on the moon, retro poster', seed: 66 },
-  { p: 'watercolor flamingo with tropical leaves', seed: 77 },
-  { p: 'low poly flamingo on an iceberg, isometric, pastel colors', seed: 88 },
+  { p: 'a lone research station on a glacier, fog, cinematic light' },
+  { p: 'a cube of clear ice with a glowing core, studio render' },
+  { p: 'snowy mountain range at blue hour, ultra wide, misty' },
+  { p: 'a frozen waterfall inside a cave, light beams, 8k' },
+  { p: 'ice crystals under a macro lens, iridescent, shallow depth of field' },
+  { p: 'an astronaut walking across a white salt flat, retro poster' },
+  { p: 'a minimalist white architecture in fog, brutalist, monochrome' },
+  { p: 'aurora borealis over a frozen lake, long exposure' },
 ];
 
 const state = { style: 'none', ratio: '1:1', model: 'fast', keyed: false, history: loadHistory() };
@@ -274,7 +274,7 @@ function startCooldown() {
     const left = Math.ceil((cooldownUntil - Date.now()) / 1000);
     if (left <= 0) {
       clearInterval(t);
-      label.textContent = 'بساز ←';
+      label.textContent = 'بساز';
       goBtn.disabled = false;
       return;
     }
@@ -293,30 +293,23 @@ function openLightbox(url, prompt) {
 lb.onclick = () => lb.classList.add('hidden');
 document.addEventListener('keydown', (e) => e.key === 'Escape' && lb.classList.add('hidden'));
 
-// ---------- HUD: progress, coords, active section ----------
-const bar = $('progress-bar');
-const coords = $('coords');
-const label = $('section-label');
-const SECTIONS = [
-  ['intro', '00 — INTRO'],
-  ['create', '01 — CREATE'],
-  ['history', '02 — ARCHIVE'],
-  ['gallery', '03 — SAMPLES'],
+// ---------- final-stage link carousel ----------
+const LINKS = [
+  { name: 'GitHub', url: 'https://github.com/zagrossna/flamingo-ai' },
+  { name: 'Three.js', url: 'https://threejs.org/' },
+  { name: 'Pollinations', url: 'https://pollinations.ai/' },
+  { name: 'Vercel', url: 'https://vercel.com/' },
 ];
-window.addEventListener('scroll', () => {
-  const max = document.documentElement.scrollHeight - innerHeight;
-  bar.style.width = `${max > 0 ? (scrollY / max) * 100 : 0}%`;
-}, { passive: true });
-window.addEventListener('pointermove', (e) => {
-  coords.textContent = `X ${(e.clientX / innerWidth).toFixed(3)} / Y ${(e.clientY / innerHeight).toFixed(3)}`;
-});
-const navLinks = [...document.querySelectorAll('.hud nav a')];
-const io = new IntersectionObserver((entries) => {
-  entries.forEach((en) => {
-    if (!en.isIntersecting) return;
-    const found = SECTIONS.find(([id]) => id === en.target.id);
-    if (found && label.dataset.text !== found[1]) scramble(label, found[1]);
-    navLinks.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + en.target.id));
-  });
-}, { threshold: 0.35 });
-SECTIONS.forEach(([id]) => io.observe($(id)));
+let car = 0;
+function renderCarousel() {
+  const n = LINKS.length;
+  const cur = LINKS[car];
+  const a = $('car-link');
+  a.href = cur.url;
+  scramble(a.querySelector('span'), cur.name);
+  $('car-left').textContent = LINKS[(car + n - 1) % n].name;
+  $('car-right').textContent = LINKS[(car + 1) % n].name;
+}
+$('car-prev').onclick = () => { car = (car + LINKS.length - 1) % LINKS.length; renderCarousel(); sound.click(); };
+$('car-next').onclick = () => { car = (car + 1) % LINKS.length; renderCarousel(); sound.click(); };
+renderCarousel();

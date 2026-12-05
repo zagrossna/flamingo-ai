@@ -1,287 +1,553 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RGBShiftShader } from 'three/examples/jsm/shaders/RGBShiftShader.js';
 
-// Frozen-lab scene: an ice-brick igloo on a snow patch, wrapped in a
-// floating wireframe lattice and drifting snow dust. Camera follows scroll.
+// Four scroll-driven stages, one per page section:
+//   0 intro   – snowy mountains, an ice-brick igloo that opens up as you scroll
+//   1 create  – floating ice crystals (the generator)
+//   2 history – a tunnel of rotating ice rings toward a glowing core
+//   3 gallery – a stepped pedestal with a particle-cloud igloo
+// Section boundaries are crossed with an RGB-split glitch + white flash.
+const SECTION_IDS = ['intro', 'create', 'history', 'gallery'];
+const TAU = Math.PI * 2;
+
 export function initScene(canvas) {
-  const BG = 0xa9b0b7;
+  const FOG = new THREE.Color(0xb3b9c2);
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(BG, 1);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 0.9;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(BG, 14, 46);
-
+  scene.background = FOG.clone();
+  scene.fog = new THREE.FogExp2(FOG, 0.02);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
-
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a96a3, 1.2));
-  const sun = new THREE.DirectionalLight(0xffffff, 2);
-  sun.position.set(6, 10, 4);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 500);
+  scene.add(new THREE.HemisphereLight(0xf3f7ff, 0x5f6874, 0.85));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.25);
+  sun.position.set(-30, 14, 18);
   scene.add(sun);
 
-  // ---------- ice-brick igloo ----------
-  const igloo = new THREE.Group();
-  const ice = new THREE.MeshPhysicalMaterial({
-    color: 0xaab5bf,
-    roughness: 0.42,
-    metalness: 0,
-    transmission: 0.18,
-    thickness: 0.5,
-    flatShading: true,
-    emissive: 0xbfe3ff,
-    emissiveIntensity: 0,
-  });
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+  // ---------- post-processing ----------
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.7, 0.5, 1.6);
+  composer.addPass(bloom);
+  const rgb = new ShaderPass(RGBShiftShader);
+  rgb.uniforms.amount.value = 0;
+  composer.addPass(rgb);
+  composer.addPass(new OutputPass());
 
-  const DOOR_ANGLE = 0.75; // faces the camera's starting orbit angle
-  const brickGeo = new THREE.BoxGeometry(1, 1, 1);
-  const brickEdges = new THREE.EdgesGeometry(brickGeo).attributes.position.array;
-  const matrices = [];
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const qa = new THREE.Quaternion();
-  const qb = new THREE.Quaternion();
+  const glowMats = []; // bright materials that feed the bloom
+  const glow = (k) => {
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(k), fog: false });
+    m.userData.base = k;
+    glowMats.push(m);
+    return m;
+  };
+
+  const stages = SECTION_IDS.map(() => new THREE.Group());
+  stages.forEach((g) => scene.add(g));
+
+  // ---------- labels (DOM overlay) ----------
+  const labelsRoot = document.getElementById('labels');
+  const poly = labelsRoot.querySelector('polyline');
+  const mkLabel = (html, cls = '') => {
+    const el = document.createElement('div');
+    el.className = 'lbl ' + cls;
+    el.innerHTML = html;
+    labelsRoot.appendChild(el);
+    return el;
+  };
+  const pv = new THREE.Vector3();
+  function place(el, world, alpha) {
+    pv.copy(world).project(camera);
+    const x = (pv.x * 0.5 + 0.5) * innerWidth;
+    const y = (-pv.y * 0.5 + 0.5) * innerHeight;
+    el.style.opacity = pv.z < 1 && alpha > 0.01 ? alpha : 0;
+    el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    return [x, y];
+  }
+
+  // =========================================================
+  // STAGE 0 — mountains + igloo
+  // =========================================================
+  const S0 = stages[0];
+  const heightAt = (x, z) => {
+    const d = Math.hypot(x, z);
+    let h = (fbm(x * 0.045 + 10, z * 0.045) - 0.5) * 5 * smoothstep(7, 26, d);
+    h += ridge(x * 0.016 + 3, z * 0.016) * 34 * smoothstep(20, 75, d);
+    h += (fbm(x * 0.45, z * 0.45, 3) - 0.5) * 0.35;
+    h += Math.pow(Math.max(0, 1 - d / 9), 2) * 0.7;
+    h -= 0.7 * smoothstep(6, 14, d) * (1 - smoothstep(14, 30, d));
+    return h;
+  };
+  const tGeo = new THREE.PlaneGeometry(340, 340, 220, 220);
+  tGeo.rotateX(-Math.PI / 2);
+  const tp = tGeo.attributes.position;
+  for (let i = 0; i < tp.count; i++) tp.setY(i, heightAt(tp.getX(i), tp.getZ(i)));
+  tGeo.computeVertexNormals();
+  S0.add(new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ color: 0xb4bac2, roughness: 1 })));
+
+  const GY = heightAt(0, 0) - 0.08;
+  const igloo = new THREE.Group();
+  igloo.position.y = GY;
+  S0.add(igloo);
+
+  const DOOR = 0.75;
+  const bricks = [];
+  const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
   const Y = new THREE.Vector3(0, 1, 0);
   const X = new THREE.Vector3(1, 0, 0);
-  const pos = new THREE.Vector3();
-  const sc = new THREE.Vector3();
-  const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-
-  // dome: rings of bricks shrinking toward the top
+  const Z = new THREE.Vector3(0, 0, 1);
   const R = 2.7;
-  const ROWS = 9;
-  const GAP = 0.06;
+  const ROWS = 8;
+  const rnd = mulberry32(3);
   for (let r = 0; r < ROWS; r++) {
-    const phi = ((r + 0.5) / ROWS) * (Math.PI / 2) * 0.94;
+    const phi = ((r + 0.5) / ROWS) * (Math.PI / 2) * 0.93;
     const ringR = R * Math.cos(phi);
     const y = R * Math.sin(phi);
     const rowH = ((Math.PI / 2) * R) / ROWS;
-    const count = Math.max(5, Math.round((2 * Math.PI * ringR) / 0.85));
-    const len = (2 * Math.PI * ringR) / count;
+    const count = Math.max(5, Math.round((TAU * ringR) / 1.0));
+    const len = (TAU * ringR) / count;
     for (let k = 0; k < count; k++) {
-      const a = ((k + (r % 2) * 0.5) / count) * Math.PI * 2;
-      if (y < 1.25 && angDiff(a, DOOR_ANGLE) < 0.36) continue; // doorway
-      pos.set(Math.sin(a) * ringR, y, Math.cos(a) * ringR);
-      qa.setFromAxisAngle(Y, a);
-      qb.setFromAxisAngle(X, -phi);
-      q.copy(qa).multiply(qb);
-      sc.set(len - GAP, rowH - GAP, 0.42);
-      matrices.push(m4.clone().compose(pos, q, sc));
+      const a = ((k + (r % 2) * 0.5) / count) * TAU;
+      if (y < 1.3 && angDiff(a, DOOR) < 0.38) continue;
+      const q = new THREE.Quaternion().setFromAxisAngle(Y, a).multiply(new THREE.Quaternion().setFromAxisAngle(X, -phi));
+      const p = new THREE.Vector3(Math.sin(a) * ringR, y, Math.cos(a) * ringR);
+      bricks.push({ p, q, s: new THREE.Vector3(len - 0.07, rowH - 0.07, 0.46), a, row: r });
     }
   }
-  // cap stone
-  matrices.push(m4.clone().compose(new THREE.Vector3(0, R - 0.02, 0), new THREE.Quaternion(), new THREE.Vector3(0.7, 0.18, 0.7)));
-
-  // entrance tunnel: half-ring arches stepping outward through the doorway
-  const TR = 0.95;
-  for (let s = 0; s < 4; s++) {
-    const dist = R * 0.82 + s * 0.42;
-    const cx = Math.sin(DOOR_ANGLE) * dist;
-    const cz = Math.cos(DOOR_ANGLE) * dist;
-    const segs = 7;
+  bricks.push({ p: new THREE.Vector3(0, R - 0.05, 0), q: new THREE.Quaternion(), s: new THREE.Vector3(0.75, 0.22, 0.75), a: 0, row: ROWS });
+  for (let s = 0; s < 3; s++) {
+    const dist = R * 0.8 + s * 0.5;
+    const segs = 5;
     for (let k = 0; k < segs; k++) {
-      const t = ((k + (s % 2) * 0.5 + 0.5) / (segs + 0.5)) * Math.PI;
-      const lx = Math.cos(t) * TR;
-      const ly = Math.sin(t) * TR;
-      pos.set(cx + Math.cos(DOOR_ANGLE) * lx, ly, cz - Math.sin(DOOR_ANGLE) * lx);
-      qa.setFromAxisAngle(Y, DOOR_ANGLE);
-      qb.setFromAxisAngle(new THREE.Vector3(0, 0, 1), t - Math.PI / 2);
-      q.copy(qa).multiply(qb);
-      sc.set(0.4, 0.38, 0.4);
-      matrices.push(m4.clone().compose(pos, q, sc));
+      const t = ((k + 0.5) / segs) * Math.PI;
+      const lx = Math.cos(t) * 0.95;
+      const p = new THREE.Vector3(Math.sin(DOOR) * dist + Math.cos(DOOR) * lx, Math.sin(t) * 0.95, Math.cos(DOOR) * dist - Math.sin(DOOR) * lx);
+      const q = new THREE.Quaternion().setFromAxisAngle(Y, DOOR).multiply(new THREE.Quaternion().setFromAxisAngle(Z, t - Math.PI / 2));
+      bricks.push({ p, q, s: new THREE.Vector3(0.46, 0.5, 0.46), a: DOOR, row: -1 });
     }
   }
-
-  const bricks = new THREE.InstancedMesh(brickGeo, ice, matrices.length);
-  const edgePos = new Float32Array(matrices.length * brickEdges.length);
-  const v = new THREE.Vector3();
-  matrices.forEach((mat, i) => {
-    bricks.setMatrixAt(i, mat);
-    for (let j = 0; j < brickEdges.length; j += 3) {
-      v.set(brickEdges[j], brickEdges[j + 1], brickEdges[j + 2]).applyMatrix4(mat);
-      edgePos.set([v.x, v.y, v.z], i * brickEdges.length + j);
-    }
+  const center = new THREE.Vector3(0, 0.6, 0);
+  bricks.forEach((b) => {
+    b.dir = b.p.clone().sub(center).normalize();
+    b.r1 = rnd(); b.r2 = rnd(); b.r3 = rnd();
+    b.cur = b.p.clone();
   });
-  const edgeGeo = new THREE.BufferGeometry();
-  edgeGeo.setAttribute('position', new THREE.BufferAttribute(edgePos, 3));
-  igloo.add(bricks, new THREE.LineSegments(edgeGeo, edgeMat));
-  scene.add(igloo);
+  const brickMesh = new THREE.InstancedMesh(
+    new RoundedBoxGeometry(1, 1, 1, 2, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0x6f7984, roughness: 0.95 }),
+    bricks.length
+  );
+  igloo.add(brickMesh);
+  // inner light that leaks through the seams
+  const innerGlow = new THREE.Mesh(new THREE.SphereGeometry(R - 0.3, 48, 24, 0, TAU, 0, Math.PI / 2), glow(2.2));
+  innerGlow.material.side = THREE.DoubleSide; // diving through the door ends in a white-out
+  igloo.add(innerGlow);
+  const tunnelGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.6, 24, 1, true), glow(2.2));
+  tunnelGlow.material.side = THREE.DoubleSide;
+  tunnelGlow.position.set(Math.sin(DOOR) * (R * 0.95), 0, Math.cos(DOOR) * (R * 0.95));
+  tunnelGlow.lookAt(new THREE.Vector3(Math.sin(DOOR) * 10, 0, Math.cos(DOOR) * 10));
+  tunnelGlow.rotateX(Math.PI / 2);
+  igloo.add(tunnelGlow);
+  const iglooLight = new THREE.PointLight(0xdcecff, 3, 14, 2);
+  iglooLight.position.set(Math.sin(DOOR) * 3.6, 0.6, Math.cos(DOOR) * 3.6);
+  igloo.add(iglooLight);
 
-  // snowy ground patch under the igloo
-  const fadeCanvas = document.createElement('canvas');
-  fadeCanvas.width = fadeCanvas.height = 256;
-  const fc = fadeCanvas.getContext('2d');
-  const grad = fc.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.45, 'rgba(255,255,255,0.85)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  fc.fillStyle = grad;
-  fc.fillRect(0, 0, 256, 256);
-  const groundGeo = new THREE.PlaneGeometry(11, 11);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fadeCanvas), transparent: true, depthWrite: false }));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = 0.005;
-  scene.add(ground);
+  // numbered brick labels joined by a polyline
+  const labelBricks = bricks
+    .map((b, i) => ({ b, i }))
+    .filter(({ b }) => b.row >= 2 && b.row <= 5 && angDiff(b.a, DOOR + 0.45) < 0.75)
+    .filter((_, k, arr) => k % Math.max(1, Math.floor(arr.length / 4)) === 0)
+    .slice(0, 4);
+  const brickLabels = labelBricks.map(() => mkLabel('<i></i><span>00</span>', 'brick'));
+  let labelTick = 0;
 
-  // snow dust ring around the plate
-  const dustCount = 2500;
-  const dustPos = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 4.2 + Math.pow(Math.random(), 2) * 5;
-    dustPos.set([Math.cos(a) * r, Math.random() * 0.25, Math.sin(a) * r], i * 3);
+  // =========================================================
+  // STAGE 1 — floating crystals
+  // =========================================================
+  const S1 = stages[1];
+  const crystalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf2f7fb, roughness: 0.22, transmission: 1, thickness: 1.6, ior: 1.31, attenuationColor: 0x9fbad3, attenuationDistance: 2.2, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.15,
+    iridescence: 0.35, iridescenceIOR: 1.3, emissive: 0xcfe6ff, emissiveIntensity: 0,
+  });
+  const crystals = [
+    { pos: [0, 0, 0], scale: [1.5, 2.1, 1.3], seed: 1 },
+    { pos: [-4.8, 1.8, -3], scale: [0.7, 0.95, 0.6], seed: 7 },
+    { pos: [4.6, -1.6, -2], scale: [0.55, 0.8, 0.5], seed: 13 },
+  ].map(({ pos, scale, seed }) => {
+    const m = new THREE.Mesh(crystalGeo(seed), crystalMat);
+    m.position.set(...pos);
+    m.scale.set(...scale);
+    m.userData.base = m.position.clone();
+    S1.add(m);
+    return m;
+  });
+  // a sign frozen inside the main crystal
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = signCanvas.height = 256;
+  const sc = signCanvas.getContext('2d');
+  sc.fillStyle = '#2b323b';
+  roundRect(sc, 30, 30, 196, 196, 34);
+  sc.fill();
+  sc.strokeStyle = '#e9f2fa';
+  sc.lineWidth = 10;
+  roundRect(sc, 52, 52, 152, 152, 22);
+  sc.stroke();
+  sc.fillStyle = '#e9f2fa';
+  sc.font = 'bold 92px "JetBrains Mono", monospace';
+  sc.textAlign = 'center';
+  sc.textBaseline = 'middle';
+  sc.fillText('AI', 128, 134);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas), alphaTest: 0.5 }));
+  sign.material.map.colorSpace = THREE.SRGBColorSpace;
+  crystals[0].add(sign);
+  sign.scale.set(1 / 1.5, 1 / 2.1, 1);
+  const crystalLabels = [
+    mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl'),
+    mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
+    mkLabel('▸ TYPE A PROMPT BELOW', 'tag br'),
+  ];
+  const crystalAnchors = [new THREE.Vector3(-1.4, 1.9, 0), new THREE.Vector3(1.5, 1.4, 0), new THREE.Vector3(1.3, -1.7, 0)];
+
+  // =========================================================
+  // STAGE 2 — ice-ring tunnel
+  // =========================================================
+  const S2 = stages[2];
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xa7b3bf, roughness: 0.5, metalness: 0.08, emissive: 0x9cc7ff, emissiveIntensity: 0.04 });
+  const rings = [];
+  const r2 = mulberry32(11);
+  for (let i = 0; i < 12; i++) {
+    const g = new THREE.Group();
+    g.position.z = -i * 5;
+    g.rotation.z = r2() * TAU;
+    g.userData.spin = (r2() - 0.5) * 0.5;
+    const r = 3.4 + (i % 3) * 0.3;
+    const pieces = 4 + (i % 4);
+    for (let k = 0; k < pieces; k++) {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.42, 10, 28, TAU / pieces - 0.14), ringMat);
+      m.rotation.z = (k / pieces) * TAU;
+      g.add(m);
+    }
+    rings.push(g);
+    S2.add(g);
   }
-  const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.04, transparent: true, opacity: 0.85 })));
-
-  // ---------- wireframe lattice ----------
-  const S = 4;
-  const N = 6;
-  const seg = [];
-  const nodes = [];
-  const rand = mulberry32(7);
-  for (let x = -N; x <= N; x++)
-    for (let y = -2; y <= 4; y++)
-      for (let z = -N; z <= N; z++) {
-        if (Math.abs(x) < 2 && Math.abs(z) < 2 && y < 3) continue; // keep the center clear
-        if (rand() > 0.55) continue;
-        const p = new THREE.Vector3(x * S, y * S, z * S);
-        nodes.push(p);
-        const dirs = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1], [1, -1, 0]];
-        for (const d of dirs) {
-          if (rand() > 0.4) continue;
-          seg.push(p.x, p.y, p.z, p.x + d[0] * S, p.y + d[1] * S, p.z + d[2] * S);
-        }
-      }
-  const latticeGeo = new THREE.BufferGeometry();
-  latticeGeo.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
-  const lattice = new THREE.LineSegments(latticeGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
-  lattice.position.y = -2;
-  scene.add(lattice);
-
-  const nodeGeo = new THREE.BufferGeometry().setFromPoints(nodes);
-  const nodePts = new THREE.Points(nodeGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.12 }));
-  nodePts.position.y = -2;
-  scene.add(nodePts);
-
-  // falling snow
-  const snowCount = 1400;
-  const snowPos = new Float32Array(snowCount * 3);
-  for (let i = 0; i < snowCount; i++) {
-    snowPos.set([(Math.random() - 0.5) * 50, Math.random() * 30 - 5, (Math.random() - 0.5) * 50], i * 3);
+  const coreZ = -62;
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.7, 32, 16), glow(4));
+  core.position.z = coreZ;
+  S2.add(core);
+  for (let i = 0; i < 3; i++) {
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.4 + i * 0.7, 0.05, 8, 96), glow(2));
+    halo.position.z = coreZ;
+    halo.userData.spin = 0.2 + i * 0.15;
+    halo.rotation.x = 0.3 * i;
+    rings.push(halo);
+    S2.add(halo);
   }
+  S2.add(cloud(1800, 1.6, 0xffffff, 0.06, new THREE.Vector3(0, 0, coreZ)));
+  const coreLight = new THREE.PointLight(0xdcecff, 30, 40, 2);
+  coreLight.position.z = coreZ + 4;
+  S2.add(coreLight);
+  const tunnelLabel = mkLabel('ARCHIVE_02<br>YOUR RENDERS ↓', 'tag tl');
+
+  // =========================================================
+  // STAGE 3 — pedestal + particle igloo
+  // =========================================================
+  const S3 = stages[3];
+  const stepMat = new THREE.MeshStandardMaterial({ color: 0x76808b, roughness: 0.5, metalness: 0.25 });
+  [[8, 0], [5.8, 0.4], [3.6, 0.8]].forEach(([r, y]) => {
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.4, 96), stepMat);
+    step.position.y = y + 0.2;
+    S3.add(step);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r - 0.05, 0.035, 8, 160), glow(2.6));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = y + 0.41;
+    S3.add(rim);
+  });
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.14, 12, 128), glow(3));
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 10;
+  S3.add(halo);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.7, 3.5, 9, 48, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beam.position.y = 5.6;
+  S3.add(beam);
+  const figure = iglooCloud(9000);
+  figure.position.y = 1.5;
+  S3.add(figure);
+
+  // =========================================================
+  // shared: falling snow that follows the camera
+  // =========================================================
+  const SN = 1600;
+  const snowPos = new Float32Array(SN * 3);
+  for (let i = 0; i < SN; i++) snowPos.set([(Math.random() - 0.5) * 40, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 40], i * 3);
   const snowGeo = new THREE.BufferGeometry();
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.06, transparent: true, opacity: 0.8, depthWrite: false }));
+  const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.05, transparent: true, opacity: 0.85, depthWrite: false }));
   scene.add(snow);
 
-  // ---------- camera path driven by scroll ----------
-  // [orbit angle, height, distance, lookY]
-  const KEYS = [
-    [0.95, 9, 19, 1.2],    // intro: high 3/4 view onto the doorway
-    [-0.35, 3, 11, 1.6],    // create: close, low
-    [-1.6, 12, 22, 1],      // archive: high wide
-    [-2.8, 5, 26, 1],       // samples: far side
-  ];
-  let scroll = 0;
-  let scrollSmooth = 0;
-  const mouse = new THREE.Vector2();
-  const mouseSmooth = new THREE.Vector2();
-  window.addEventListener('pointermove', (e) => {
-    mouse.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
-  });
-
-  function onScroll() {
-    const max = document.documentElement.scrollHeight - innerHeight;
-    scroll = max > 0 ? scrollY / max : 0;
+  // ---------- scroll bookkeeping ----------
+  let metrics = [];
+  function measure() {
+    metrics = SECTION_IDS.map((id) => {
+      const el = document.getElementById(id);
+      return { top: el.offsetTop, h: el.offsetHeight };
+    });
   }
-  window.addEventListener('scroll', onScroll, { passive: true });
+  new ResizeObserver(measure).observe(document.querySelector('main'));
 
-  let distScale = 1;
+  const mouse = new THREE.Vector2();
+  const mouseS = new THREE.Vector2();
+  addEventListener('pointermove', (e) => mouse.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1));
+
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
-    // on wide screens push the sculpture left so the RTL text on the right stays clear
-    if (camera.aspect > 1.2) camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.2, 0, innerWidth, innerHeight);
-    else camera.clearViewOffset();
-    distScale = Math.max(1, 1.25 / camera.aspect);
+    camera.fov = camera.aspect < 0.8 ? 55 : 38;
     camera.updateProjectionMatrix();
-    onScroll();
+    measure();
   }
-  window.addEventListener('resize', resize);
+  addEventListener('resize', resize);
   resize();
 
-  let busy = 0;
-  let busyTarget = 0;
-  let introStart = null;
-  let introP = 0;
-  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clock = new THREE.Clock();
+  let sy = scrollY;
+  let busy = 0, busyT = 0;
+  let introStart = null, introP = 0;
+  let current = -1;
+  const pos = new THREE.Vector3();
   const look = new THREE.Vector3();
+  const m4 = new THREE.Matrix4();
+  const qTmp = new THREE.Quaternion();
+  const eTmp = new THREE.Euler();
 
   function tick() {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
-    scrollSmooth += (scroll - scrollSmooth) * (reduceMotion ? 1 : 0.06);
-    mouseSmooth.lerp(mouse, 0.05);
-    busy += (busyTarget - busy) * 0.06;
+    sy += (scrollY - sy) * (reduce ? 1 : 0.09);
+    mouseS.lerp(mouse, 0.05);
+    busy += (busyT - busy) * 0.06;
+    if (introStart !== null) introP = Math.min(1, (t - introStart) / 3.4);
+    const intro = 1 - Math.pow(1 - introP, 3);
 
-    // interpolate camera keyframes
-    const f = scrollSmooth * (KEYS.length - 1);
-    const i = Math.min(Math.floor(f), KEYS.length - 2);
-    const k = smooth(f - i);
-    const [a, h, d, ly] = KEYS[i].map((v, j) => v + (KEYS[i + 1][j] - v) * k);
-    const ang = a + mouseSmooth.x * 0.12 + (reduceMotion ? 0 : t * 0.02);
-    // intro fly-in: from high & far, spiralling down after "enter"
-    if (introStart !== null) introP = Math.min(1, (t - introStart) / 3.2);
-    const e = 1 - Math.pow(1 - introP, 3);
-    const dd = d * distScale * (1 + (1 - e) * 1.6);
-    const angI = ang + (1 - e) * 1.4;
-    camera.position.set(Math.sin(angI) * dd, (h + (1 - e) * 16) * distScale - mouseSmooth.y * 0.8, Math.cos(angI) * dd);
-    lattice.material.opacity = 0.15 + 0.4 * e;
-    look.set(0, ly, 0);
+    // which stage, how far into it, and how close to a boundary
+    const ih = innerHeight;
+    const mid = sy + ih / 2;
+    let stage = 0;
+    metrics.forEach((m, i) => { if (m.top <= mid) stage = i; });
+    const m = metrics[stage] || { top: 0, h: ih };
+    const local = clamp((sy - m.top) / Math.max(ih * 0.5, m.h - ih), 0, 1);
+    let g = 0;
+    for (let i = 1; i < metrics.length; i++) g = Math.max(g, 1 - Math.abs(mid - metrics[i].top) / (ih * 0.32));
+    g = Math.pow(clamp(g, 0, 1), 2);
+
+    if (stage !== current) {
+      current = stage;
+      stages.forEach((s, i) => (s.visible = i === stage));
+      scene.fog.density = stage === 0 ? 0.0125 : 0.03;
+      scene.environmentIntensity = stage === 0 ? 0.25 : 1;
+      document.body.dataset.stage = stage;
+    }
+
+    // ----- per stage -----
+    let labelA = 1 - g;
+    if (stage === 0) {
+      const open = smoothstep(0.08, 0.5, local) * (1 - smoothstep(0.7, 0.86, local)) + busy * 0.25;
+      const dive = smoothstep(0.78, 1, local);
+      bricks.forEach((b, i) => {
+        const lift = open * (0.12 + b.r1 * 0.55);
+        b.cur.copy(b.p).addScaledVector(b.dir, lift);
+        b.cur.y += open * (b.r2 * 0.25 + Math.sin(t * 0.8 + b.r3 * 6) * 0.05);
+        eTmp.set(open * (b.r1 - 0.5) * 0.45, open * (b.r2 - 0.5) * 0.45, open * (b.r3 - 0.5) * 0.45);
+        qTmp.copy(b.q).multiply(new THREE.Quaternion().setFromEuler(eTmp));
+        brickMesh.setMatrixAt(i, m4.compose(b.cur, qTmp, b.s));
+      });
+      brickMesh.instanceMatrix.needsUpdate = true;
+      const k = 2.0 + open * 1.6 + busy * 2;
+      innerGlow.material.color.setScalar(k);
+      tunnelGlow.material.color.setScalar(k);
+      iglooLight.intensity = 2 + open * 6 + busy * 8;
+
+      const ang = DOOR + 0.42 - local * 0.5 * (1 - dive);
+      let dist = lerp(15, 10.5, smoothstep(0, 0.7, local));
+      let h = lerp(3.4, 2.6, smoothstep(0, 0.7, local));
+      dist = lerp(dist, 0.8, dive);
+      h = lerp(h, 0.5, dive);
+      dist *= 1 + (1 - intro) * 2.2;
+      h += (1 - intro) * 22;
+      const a2 = lerp(ang, DOOR, dive) + (1 - intro) * 0.9;
+      pos.set(Math.sin(a2) * dist, GY + h, Math.cos(a2) * dist);
+      look.set(0, GY + 1.3 - dive * 0.3, 0);
+
+      // brick labels
+      if (t - labelTick > 0.12) {
+        labelTick = t;
+        brickLabels.forEach((el) => (el.querySelector('span').textContent = String(10 + Math.floor(Math.random() * 80))));
+      }
+      const la = smoothstep(0.15, 0.4, open) * labelA;
+      const pts = labelBricks.map(({ b }, i) => place(brickLabels[i], igloo.localToWorld(pv.copy(b.cur)).clone(), la));
+      poly.setAttribute('points', la > 0.01 ? pts.map((p) => p.join(',')).join(' ') : '');
+      poly.style.opacity = la;
+    } else {
+      poly.setAttribute('points', '');
+      brickLabels.forEach((el) => (el.style.opacity = 0));
+    }
+
+    if (stage === 1) {
+      crystals.forEach((c, i) => {
+        c.rotation.y = t * (0.12 + i * 0.05) * (1 + busy * 5);
+        c.rotation.x = Math.sin(t * 0.3 + i) * 0.15;
+        c.position.y = c.userData.base.y + Math.sin(t * 0.7 + i * 2) * 0.25;
+      });
+      crystalMat.emissiveIntensity = busy * (0.25 + Math.sin(t * 5) * 0.1);
+      const ang = -0.25 + local * 0.6;
+      const dist = lerp(10, 8.2, local);
+      pos.set(Math.sin(ang) * dist, 0.4 + local * 0.8, Math.cos(ang) * dist);
+      look.set(0, 0, 0);
+      crystalLabels.forEach((el, i) => place(el, crystals[0].localToWorld(pv.copy(crystalAnchors[i]).divide(crystals[0].scale)).clone(), labelA));
+    } else crystalLabels.forEach((el) => (el.style.opacity = 0));
+
+    if (stage === 2) {
+      rings.forEach((r) => (r.rotation.z += dt * r.userData.spin * (1 + busy * 4)));
+      core.material.color.setScalar(4 + busy * 4 + Math.sin(t * 2) * 0.6);
+      pos.set(0, 0, lerp(10, coreZ + 9, smoothstep(0, 1, local)));
+      look.set(0, 0, pos.z - 12);
+      place(tunnelLabel, new THREE.Vector3(1.6, 1.4, coreZ), labelA * smoothstep(0.4, 0.9, local));
+    } else tunnelLabel.style.opacity = 0;
+
+    if (stage === 3) {
+      figure.rotation.y = t * 0.25;
+      figure.position.y = 1.6 + Math.sin(t) * 0.12;
+      figure.material.size = 0.05 + busy * 0.03;
+      const ang = 0.4 + local * 1.1 + t * 0.03;
+      pos.set(Math.sin(ang) * 12.5, 3.6 - local * 0.8, Math.cos(ang) * 12.5);
+      look.set(0, 2.6, 0);
+    }
+
+    // glitch at section boundaries
+    rgb.uniforms.amount.value = g * 0.018;
+    rgb.uniforms.angle.value = t * 3;
+    pos.x += mouseS.x * 0.5 + (g ? (Math.random() - 0.5) * g * 0.3 : 0);
+    pos.y += -mouseS.y * 0.35;
+    camera.position.copy(pos);
     camera.lookAt(look);
+    document.documentElement.style.setProperty('--flash', (g * 0.55).toFixed(3));
 
-    // igloo glows from inside while an image renders
-    ice.emissiveIntensity = busy * (0.45 + Math.sin(t * 5) * 0.2);
-    edgeMat.opacity = 0.85 + busy * 0.15;
-
-    lattice.rotation.y = t * 0.01;
-    nodePts.rotation.y = lattice.rotation.y;
-
-    if (!reduceMotion) {
+    // snow
+    snow.position.copy(camera.position);
+    if (!reduce) {
       const p = snowGeo.attributes.position;
-      for (let s = 0; s < snowCount; s++) {
-        let y = p.getY(s) - dt * (0.4 + (s % 7) * 0.08);
-        if (y < -5) y = 25;
+      for (let s = 0; s < SN; s++) {
+        let y = p.getY(s) - dt * (0.5 + (s % 5) * 0.12);
+        if (y < -12) y = 12;
         p.setY(s, y);
-        p.setX(s, p.getX(s) + Math.sin(t + s) * dt * 0.1);
+        p.setX(s, p.getX(s) + dt * (0.35 + Math.sin(t * 0.5 + s) * 0.2));
+        if (p.getX(s) > 20) p.setX(s, -20);
       }
       p.needsUpdate = true;
     }
 
-    renderer.render(scene, camera);
+    glowMats.forEach((mat) => {
+      if (mat === innerGlow.material || mat === tunnelGlow.material || mat === core.material) return;
+      mat.color.setScalar(mat.userData.base * (1 + busy * 0.8));
+    });
+
+    composer.render();
     requestAnimationFrame(tick);
   }
   tick();
 
   return {
-    setBusy(v) { busyTarget = v ? 1 : 0; },
+    setBusy(v) { busyT = v ? 1 : 0; },
     intro() {
-      if (reduceMotion) introP = 1;
+      if (reduce) introP = 1;
       else introStart = clock.elapsedTime;
     },
   };
+
+  // ---------- builders ----------
+  function crystalGeo(seed) {
+    const geo = new THREE.IcosahedronGeometry(1, 2);
+    const p = geo.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const n = noise3(v.x * 1.6 + seed, v.y * 1.6, v.z * 1.6 - seed);
+      v.multiplyScalar(0.8 + n * 0.45);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  function cloud(n, r, color, size, at) {
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const d = new THREE.Vector3().randomDirection().multiplyScalar(r * Math.cbrt(Math.random()));
+      arr.set([d.x + at.x, d.y + at.y, d.z + at.z], i * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    return new THREE.Points(geo, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9, depthWrite: false, fog: false }));
+  }
+
+  function iglooCloud(n) {
+    const arr = new Float32Array(n * 3);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      if (Math.random() < 0.82) {
+        // dome shell
+        v.randomDirection();
+        v.y = Math.abs(v.y);
+        v.multiplyScalar(1.7 * (0.9 + Math.random() * 0.12));
+        if (v.y < 0.75 && angDiff(Math.atan2(v.x, v.z), DOOR) < 0.38) { i--; continue; }
+      } else {
+        // entrance tunnel
+        const t = Math.random() * Math.PI;
+        const d = 1.4 + Math.random() * 0.9;
+        const lx = Math.cos(t) * 0.62;
+        v.set(Math.sin(DOOR) * d + Math.cos(DOOR) * lx, Math.sin(t) * 0.62, Math.cos(DOOR) * d - Math.sin(DOOR) * lx);
+      }
+      arr.set([v.x, v.y, v.z], i * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x4d5763, size: 0.05 }));
+  }
 }
 
-function smooth(x) { return x * x * (3 - 2 * x); }
+// ---------- math helpers ----------
+function clamp(x, a, b) { return Math.min(b, Math.max(a, x)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smoothstep(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+function hash(x, y) { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }
+function noise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y, o = 5) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < o; i++) { s += a * noise(x * f, y * f); f *= 2; a *= 0.5; } return s; }
+function ridge(x, y, o = 5) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < o; i++) { s += a * Math.pow(1 - Math.abs(noise(x * f, y * f) * 2 - 1), 2); f *= 2; a *= 0.5; } return s; }
+function noise3(x, y, z) { return (noise(x + z * 0.7, y - z * 1.3) + noise(y * 1.1 - x, z + x * 0.5)) / 2; }
 function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
@@ -289,4 +555,13 @@ function mulberry32(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+function roundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
 }
