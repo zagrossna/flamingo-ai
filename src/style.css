@@ -6,7 +6,7 @@
   --line: rgba(255, 255, 255, 0.28);
   --glass: rgba(40, 48, 58, 0.28);
   --ink: #1c232b;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --mono: "JetBrains Mono", "Vazirmatn", ui-monospace, monospace;
   --flash: 0;
 }
 
@@ -248,3 +248,14 @@ body[data-stage="4"] .carousel { opacity: 1; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- language toggle (top right) ---------- */
+.lang-toggle { position: fixed; top: 44px; right: 48px; z-index: 7; display: flex; align-items: center; gap: 8px; background: none; border: 1px solid var(--line); padding: 9px 14px; color: #fff; font-family: var(--mono); font-size: 12px; letter-spacing: .08em; cursor: pointer; transition: border-color .3s, background .3s; }
+.lang-toggle:hover { border-color: #fff; background: rgba(255,255,255,.1); }
+.lang-toggle svg { transition: transform .8s cubic-bezier(.2,.9,.2,1); }
+.lang-toggle:hover svg { transform: rotate(180deg); }
+.lang-toggle span { opacity: .45; transition: opacity .3s; }
+.lang-toggle span.on { opacity: 1; font-weight: 600; }
+.lang-toggle i { font-style: normal; opacity: .35; }
+html[lang="fa"] .crystal-hint, html[lang="fa"] .lbl.tag, html[lang="fa"] .console-head, html[lang="fa"] .opt label { letter-spacing: 0; }
+@media (max-width: 760px) { .lang-toggle { top: 18px; right: 16px; padding: 7px 10px; } }

@@ -29,25 +29,23 @@
       <span id="loader-pct" class="loader-pct">000</span>
       <span class="loader-line"><i id="loader-bar"></i></span>
       <div class="loader-actions">
-        <button id="enter-sound" class="enter" disabled>ENTER WITH SOUND</button>
-        <button id="enter-mute" class="enter ghost" disabled>ENTER MUTED</button>
+        <button id="enter-sound" class="enter" disabled data-i18n="enterSound">ENTER WITH SOUND</button>
+        <button id="enter-mute" class="enter ghost" disabled data-i18n="enterMute">ENTER MUTED</button>
       </div>
-      <small>BEST EXPERIENCED WITH HEADPHONES</small>
+      <small data-i18n="headphones">BEST EXPERIENCED WITH HEADPHONES</small>
     </div>
   </div>
 
   <!-- fixed corner UI -->
   <header class="corner-tl" dir="ltr">
     <a href="#intro" class="logo">FLAMINGO<span>.AI</span></a>
-    <p>// Copyright © 2026</p>
-    <p>Flamingo AI.<br />Class Project.</p>
   </header>
-  <aside class="corner-tr manifesto" dir="ltr">
-    <h4 data-scramble>////// Manifesto</h4>
-    <p>Our mission is to<br />turn words into<br />images — typed by<br />you, dreamed by<br />the machine, frozen<br />in ice and light.</p>
-  </aside>
+  <button class="lang-toggle" id="lang-toggle" dir="ltr" aria-label="language">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19M4.2 7h15.6M4.2 17h15.6"/></svg>
+    <span data-l="fa">FA</span><i>/</i><span data-l="en">EN</span>
+  </button>
   <div class="corner-bl" dir="ltr">
-    <span class="scroll-hint" data-scramble>Scroll down to discover.</span>
+    <span class="scroll-hint" data-scramble data-i18n="scroll">Scroll down to discover.</span>
     <button id="sound-toggle" class="sound-toggle" aria-label="sound">
       <svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor"/><path class="wave" d="M11 5.5c1 .8 1 4.2 0 5M12.8 4c1.8 1.6 1.8 6.4 0 8" stroke="currentColor" fill="none" stroke-width="1.2"/><path class="x" d="M11 6l4 4M15 6l-4 4" stroke="currentColor" stroke-width="1.2"/></svg>
       <span>Sound: Off</span>
@@ -63,12 +61,12 @@
 
     <!-- 01: generator (scroll space; the panel opens from the crystal) -->
     <section id="create" class="sec sec-create">
-      <p class="crystal-hint" dir="ltr"><span data-scramble>▸ Click the crystal to create</span></p>
+      <p class="crystal-hint" dir="ltr"><span data-scramble data-i18n="hintCreate">▸ Click the crystal to create</span></p>
     </section>
 
     <!-- 02: archive (scroll space; the panel opens from the archive crystal) -->
     <section id="archive" class="sec sec-create">
-      <p class="crystal-hint" dir="ltr"><span data-scramble>▸ Click the crystal to open your archive</span></p>
+      <p class="crystal-hint" dir="ltr"><span data-scramble data-i18n="hintArchive">▸ Click the crystal to open your archive</span></p>
     </section>
 
     <!-- 03: tunnel (scroll space only: crystals → socials) -->
@@ -77,8 +75,8 @@
     <!-- 04: socials -->
     <section id="gallery" class="sec sec-social sec-last">
       <div class="social-intro" dir="ltr">
-        <h2><span>////// 05</span> Connect</h2>
-        <p>Follow the project and the person behind it.<br />Pick a channel below — use ← → and click the icon to visit.</p>
+        <h2><span>////// 05</span> <b data-i18n="connect">Connect</b></h2>
+        <p data-i18n-html="connectSub"></p>
       </div>
       <div class="spacer"></div>
     </section>
@@ -88,19 +86,19 @@
     <button class="gen-close" aria-label="close">✕</button>
     <div class="console">
       <div class="console-head" dir="ltr">
-        <span>PORTFOLIO_01 / GENERATOR</span>
+        <span data-i18n="genHead">PORTFOLIO_01 / GENERATOR</span>
         <span class="status" id="status">● IDLE</span>
       </div>
       <form id="form">
-        <textarea id="prompt" rows="3" dir="ltr" placeholder="a lone research station on a glacier, fog, cinematic light..." required></textarea>
+        <textarea id="prompt" rows="3" dir="auto" data-i18n-ph="placeholder" placeholder="a lone research station on a glacier, fog, cinematic light..." required></textarea>
         <div class="opts" dir="ltr">
-          <div class="opt"><label>STYLE</label><div id="styles" class="chips"></div></div>
-          <div class="opt"><label>RATIO</label><div id="ratios" class="chips"></div></div>
-          <div class="opt"><label>MODEL</label><div id="models" class="chips"></div></div>
+          <div class="opt"><label data-i18n="optStyle">STYLE</label><div id="styles" class="chips"></div></div>
+          <div class="opt"><label data-i18n="optRatio">RATIO</label><div id="ratios" class="chips"></div></div>
+          <div class="opt"><label data-i18n="optModel">MODEL</label><div id="models" class="chips"></div></div>
         </div>
         <div class="actions">
-          <button type="submit" id="go" class="btn primary"><span class="label">بساز</span><span class="spinner"></span></button>
-          <button type="button" id="surprise" class="btn ghost">تصادفی ⟲</button>
+          <button type="submit" id="go" class="btn primary"><span class="label" data-i18n="go">بساز</span><span class="spinner"></span></button>
+          <button type="button" id="surprise" class="btn ghost" data-i18n="surprise">تصادفی ⟲</button>
         </div>
       </form>
     </div>
@@ -114,8 +112,8 @@
       <div class="result-bar" dir="ltr">
         <code id="result-meta"></code>
         <div>
-          <button id="again" class="btn ghost">↻ AGAIN</button>
-          <a id="download" class="btn ghost" target="_blank" rel="noopener">↓ OPEN</a>
+          <button id="again" class="btn ghost" data-i18n="again">↻ AGAIN</button>
+          <a id="download" class="btn ghost" target="_blank" rel="noopener" data-i18n="open">↓ OPEN</a>
         </div>
       </div>
     </div>
@@ -125,18 +123,18 @@
     <button class="gen-close" aria-label="close">✕</button>
     <div class="console">
       <div class="console-head" dir="ltr">
-        <span>ARCHIVE_02 / YOUR IMAGES</span>
+        <span data-i18n="archiveHead">ARCHIVE_02 / YOUR IMAGES</span>
         <span id="archive-count">000</span>
       </div>
       <div id="history-grid" class="grid"></div>
-      <p id="history-empty" class="empty">هنوز عکسی نساختی. یه مرحله برگرد بالا، روی کریستال ساخت کلیک کن و اولین پرامپتت رو بنویس.</p>
+      <p id="history-empty" class="empty" data-i18n="empty"></p>
     </div>
   </div>
 
   <div class="carousel" dir="ltr">
     <button id="car-prev" aria-label="previous">←</button>
     <span class="car-side" id="car-left"></span>
-    <a id="car-link" class="bracket" target="_blank" rel="noopener"><i></i><i></i><i></i><i></i><span class="car-name"></span><small id="car-handle"></small></a>
+    <a id="car-link" class="bracket" target="_blank" rel="noopener"><i></i><i></i><i></i><i></i><span class="car-name"></span></a>
     <span class="car-side" id="car-right"></span>
     <button id="car-next" aria-label="next">→</button>
   </div>

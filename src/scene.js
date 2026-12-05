@@ -51,10 +51,11 @@ export function initScene(canvas) {
   // ---------- labels (DOM overlay) ----------
   const labelsRoot = document.getElementById('labels');
   const poly = labelsRoot.querySelector('polyline');
-  const mkLabel = (html, cls = '') => {
+  const mkLabel = (html, cls = '', key = '') => {
     const el = document.createElement('div');
     el.className = 'lbl ' + cls;
     el.innerHTML = html;
+    if (key) el.dataset.i18nHtml = key; // translated by main.js
     labelsRoot.appendChild(el);
     return el;
   };
@@ -232,12 +233,12 @@ export function initScene(canvas) {
     stages[k].add(l, l2);
   });
   const crystalLabels = [
-    mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl'),
+    mkLabel('GENERATOR_01<br>PROMPT → IMAGE', 'tag tl', 'lblGen'),
     mkLabel('TEMP&nbsp;&nbsp;&nbsp;-12.4<br>SEED&nbsp;&nbsp;&nbsp;RANDOM', 'tag tr'),
-    mkLabel('▸ CLICK TO CREATE', 'tag br'),
-    mkLabel('ARCHIVE_02<br>YOUR IMAGES', 'tag tl'),
+    mkLabel('▸ CLICK TO CREATE', 'tag br', 'lblCreate'),
+    mkLabel('ARCHIVE_02<br>YOUR IMAGES', 'tag tl', 'lblArchive'),
     mkLabel('SAVED&nbsp;&nbsp;LOCAL<br>FORMAT&nbsp;JPEG', 'tag tr'),
-    mkLabel('▸ CLICK TO OPEN', 'tag br'),
+    mkLabel('▸ CLICK TO OPEN', 'tag br', 'lblOpen'),
   ];
   // [crystal index, offset from the crystal in world units]
   const crystalAnchors = [

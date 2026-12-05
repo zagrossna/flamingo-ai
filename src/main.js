@@ -3,6 +3,80 @@ import { initScene } from './scene.js';
 
 import { createSound } from './sound.js';
 
+// ---------- language (FA / EN) ----------
+const I18N = {
+  en: {
+    title: 'Flamingo AI — text to image',
+    scroll: 'Scroll down to discover.',
+    soundOn: 'Sound: On', soundOff: 'Sound: Off',
+    enterSound: 'ENTER WITH SOUND', enterMute: 'ENTER MUTED', headphones: 'BEST EXPERIENCED WITH HEADPHONES',
+    hintCreate: '▸ Click the crystal to create',
+    hintArchive: '▸ Click the crystal to open your archive',
+    genHead: 'PORTFOLIO_01 / GENERATOR',
+    placeholder: 'a lone research station on a glacier, fog, cinematic light...',
+    optStyle: 'STYLE', optRatio: 'RATIO', optModel: 'MODEL',
+    go: 'Create', surprise: 'Random ⟲', again: '↻ AGAIN', open: '↓ OPEN', secs: '{n}s',
+    idle: '● IDLE', rendering: '● RENDERING', done: '● DONE', error: '● ERROR',
+    errorMsg: 'The image service is busy or did not answer — try again in a moment.',
+    archiveHead: 'ARCHIVE_02 / YOUR IMAGES',
+    empty: 'No images yet. Scroll back up, click the create crystal and write your first prompt.',
+    connect: 'Connect',
+    connectSub: 'Follow the project and the person behind it.<br />Pick a channel below — use ← → and click the icon to visit.',
+    lblGen: 'GENERATOR_01<br>PROMPT → IMAGE', lblCreate: '▸ CLICK TO CREATE',
+    lblArchive: 'ARCHIVE_02<br>YOUR IMAGES', lblOpen: '▸ CLICK TO OPEN',
+    s_none: 'raw', s_photo: 'photo', s_anime: 'anime', s_3d: '3d', s_ice: 'frozen', s_neon: 'neon', s_oil: 'oil',
+    m_fast: 'fast', m_flux: 'flux',
+    instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', youtube: 'YouTube',
+  },
+  fa: {
+    title: 'Flamingo AI — تولید تصویر با هوش مصنوعی',
+    scroll: 'برای کشف کردن اسکرول کن.',
+    soundOn: 'صدا: روشن', soundOff: 'صدا: خاموش',
+    enterSound: 'ورود با صدا', enterMute: 'ورود بی‌صدا', headphones: 'با هدفون تجربه‌ی بهتری داری',
+    hintCreate: '▸ روی کریستال کلیک کن تا عکس بسازی',
+    hintArchive: '▸ روی کریستال کلیک کن تا آرشیوت باز بشه',
+    genHead: 'ساخت تصویر',
+    placeholder: 'یه ایستگاه تحقیقاتی تنها روی یخچال، مه، نور سینمایی...',
+    optStyle: 'سبک', optRatio: 'نسبت', optModel: 'مدل',
+    go: 'بساز', surprise: 'تصادفی ⟲', again: '↻ دوباره', open: '↓ باز کردن', secs: '{n} ثانیه',
+    idle: '● آماده', rendering: '● در حال ساخت', done: '● ساخته شد', error: '● خطا',
+    errorMsg: 'سرویس تصویر الان شلوغه یا جواب نداد — کمی بعد دوباره امتحان کن.',
+    archiveHead: 'آرشیو / عکس‌های تو',
+    empty: 'هنوز عکسی نساختی. یه مرحله برگرد بالا، روی کریستال ساخت کلیک کن و اولین پرامپتت رو بنویس.',
+    connect: 'ارتباط',
+    connectSub: 'پروژه و سازنده‌اش رو دنبال کن.<br />یه شبکه رو از پایین انتخاب کن و روی آیکون کلیک کن.',
+    lblGen: 'سازنده<br>متن ← تصویر', lblCreate: '▸ برای ساخت کلیک کن',
+    lblArchive: 'آرشیو<br>عکس‌های تو', lblOpen: '▸ برای باز کردن کلیک کن',
+    s_none: 'خام', s_photo: 'عکس', s_anime: 'انیمه', s_3d: 'سه‌بعدی', s_ice: 'یخی', s_neon: 'نئون', s_oil: 'رنگ روغن',
+    m_fast: 'سریع', m_flux: 'فلاکس',
+    instagram: 'اینستاگرام', facebook: 'فیسبوک', x: 'ایکس / توییتر', youtube: 'یوتیوب',
+  },
+};
+let lang = (() => { try { return localStorage.getItem('flamingo-lang') || 'fa'; } catch { return 'fa'; } })();
+if (!I18N[lang]) lang = 'fa';
+const T = (k) => I18N[lang][k] ?? I18N.en[k] ?? k;
+const langHooks = [];
+function applyLang() {
+  const root = document.documentElement;
+  root.lang = lang;
+  root.dir = lang === 'fa' ? 'rtl' : 'ltr';
+  document.title = T('title');
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.dataset.text = T(el.dataset.i18n);
+    if (el.hasAttribute('data-scramble')) scramble(el);
+    else el.textContent = el.dataset.text;
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => (el.innerHTML = T(el.dataset.i18nHtml)));
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => (el.placeholder = T(el.dataset.i18nPh)));
+  document.querySelectorAll('#lang-toggle [data-l]').forEach((el) => el.classList.toggle('on', el.dataset.l === lang));
+  langHooks.forEach((f) => f());
+}
+document.getElementById('lang-toggle').onclick = () => {
+  lang = lang === 'fa' ? 'en' : 'fa';
+  try { localStorage.setItem('flamingo-lang', lang); } catch {}
+  applyLang();
+};
+
 const scene = initScene(document.getElementById('bg'));
 const sound = createSound();
 
@@ -44,7 +118,7 @@ scrollTo(0, 0);
 const soundBtn = document.getElementById('sound-toggle');
 function setSoundUi() {
   soundBtn.classList.toggle('on', sound.on);
-  soundBtn.querySelector('span').textContent = sound.on ? 'Sound: On' : 'Sound: Off';
+  soundBtn.querySelector('span').textContent = T(sound.on ? 'soundOn' : 'soundOff');
 }
 soundBtn.onclick = () => {
   sound.on ? sound.disable() : sound.enable();
@@ -133,9 +207,12 @@ function renderChips(el, items, key, labelFn = (i) => i.id) {
     el.appendChild(b);
   }
 }
-renderChips(document.getElementById('styles'), STYLES, 'style', (s) => s.label);
-renderChips(document.getElementById('ratios'), RATIOS, 'ratio');
-renderChips(document.getElementById('models'), MODELS, 'model');
+function renderAllChips() {
+  renderChips(document.getElementById('styles'), STYLES, 'style', (s) => T('s_' + s.id));
+  renderChips(document.getElementById('ratios'), RATIOS, 'ratio');
+  renderChips(document.getElementById('models'), MODELS, 'model', (m) => T('m_' + m.id));
+}
+langHooks.push(renderAllChips, setSoundUi);
 
 // ---------- generate ----------
 const $ = (id) => document.getElementById(id);
@@ -148,10 +225,13 @@ const img = $('result-img');
 const meta = $('result-meta');
 const dl = $('download');
 
-function setStatus(text, busy) {
+let statusKey = 'idle';
+function setStatus(key, busy) {
+  statusKey = key;
   statusEl.classList.toggle('busy', busy);
-  scramble(statusEl, text);
+  scramble(statusEl, T(key));
 }
+langHooks.push(() => scramble(statusEl, T(statusKey)));
 
 function generate(seed = Math.floor(Math.random() * 1e9)) {
   const raw = promptEl.value.trim();
@@ -164,7 +244,7 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
   goBtn.disabled = true;
   goBtn.classList.add('loading');
   scene.setBusy(true);
-  setStatus('● RENDERING', true);
+  setStatus('rendering', true);
   sound.busy();
   result.classList.remove('hidden');
   frame.classList.remove('done');
@@ -180,15 +260,15 @@ function generate(seed = Math.floor(Math.random() * 1e9)) {
     img.classList.add('ready');
     frame.classList.add('done');
     dl.href = url;
-    setStatus('● DONE', false);
+    setStatus('done', false);
     sound.chime();
     finish();
     addHistory({ prompt: raw, url, seed });
   };
   loader.onerror = () => {
     frame.classList.add('done');
-    setStatus('● ERROR', false);
-    meta.textContent = 'سرویس تصویر الان شلوغه یا جواب نداد — کمی بعد دوباره امتحان کن.';
+    setStatus('error', false);
+    meta.textContent = T('errorMsg');
     finish();
   };
   loader.src = url;
@@ -247,12 +327,12 @@ function startCooldown() {
     const left = Math.ceil((cooldownUntil - Date.now()) / 1000);
     if (left <= 0) {
       clearInterval(t);
-      label.textContent = 'بساز';
+      label.textContent = T('go');
       goBtn.disabled = false;
       return;
     }
     goBtn.disabled = true;
-    label.textContent = `${left} ثانیه`;
+    label.textContent = T('secs').replace('{n}', left);
   }, 250);
 }
 
@@ -297,10 +377,10 @@ new MutationObserver(() => {
 // ---------- final stage: social links ----------
 // Replace the handles/urls below with your own accounts.
 const SOCIALS = [ // order matches the 3D icons in scene.js
-  { name: 'Instagram', handle: '@your_handle', url: 'https://instagram.com/your_handle' },
-  { name: 'Facebook', handle: 'your.page', url: 'https://facebook.com/your.page' },
-  { name: 'X / Twitter', handle: '@your_handle', url: 'https://x.com/your_handle' },
-  { name: 'YouTube', handle: '@your_channel', url: 'https://youtube.com/@your_channel' },
+  { key: 'instagram', url: 'https://instagram.com/your_handle' },
+  { key: 'facebook', url: 'https://facebook.com/your.page' },
+  { key: 'x', url: 'https://x.com/your_handle' },
+  { key: 'youtube', url: 'https://youtube.com/@your_channel' },
 ]
 let car = 0;
 function renderCarousel() {
@@ -308,10 +388,9 @@ function renderCarousel() {
   const cur = SOCIALS[car];
   const a = $('car-link');
   a.href = cur.url;
-  scramble(a.querySelector('.car-name'), cur.name);
-  scramble($('car-handle'), cur.handle);
-  $('car-left').textContent = SOCIALS[(car + n - 1) % n].name;
-  $('car-right').textContent = SOCIALS[(car + 1) % n].name;
+  scramble(a.querySelector('.car-name'), T(cur.key));
+  $('car-left').textContent = T(SOCIALS[(car + n - 1) % n].key);
+  $('car-right').textContent = T(SOCIALS[(car + 1) % n].key);
   scene.setSocial(car);
 }
 scene.onSocial(() => window.open(SOCIALS[car].url, '_blank', 'noopener'));
@@ -324,3 +403,5 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') step(1);
 });
 renderCarousel();
+langHooks.push(renderCarousel);
+applyLang();
