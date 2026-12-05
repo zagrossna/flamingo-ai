@@ -471,9 +471,9 @@ export function initScene(canvas) {
             float zone = (1.0 - smoothstep(0.0, 0.3, abs(field - th))) * sin(p * 3.14159);
             // horizontal block smear + RGB split, strongest at the front
             float row = floor(vUv.y * 70.0);
-            float jump = step(0.55, h(vec2(row, floor(time * 14.0))));
-            vec2 sm = vec2((h(vec2(row * 1.7, floor(time * 9.0))) - 0.5) * 0.09 * zone * jump, 0.0);
-            vec2 ab = vec2(0.004 + 0.012 * zone, 0.0);
+            float jump = step(0.82, h(vec2(row, floor(time * 14.0))));
+            vec2 sm = vec2((h(vec2(row * 1.7, floor(time * 9.0))) - 0.5) * 0.035 * zone * jump, 0.0);
+            vec2 ab = vec2(0.002 + 0.006 * zone, 0.0);
             vec2 uvA = 0.5 + c * (1.0 - 0.22 * p) + c * edge * 0.04 + sm;
             vec2 uvB = 0.5 + c * (1.0 + 0.14 * (1.0 - p)) - c * edge * 0.04 + sm;
             float k = sin(p * 3.14159);
@@ -659,7 +659,8 @@ export function initScene(canvas) {
       u.tilt = (u.tilt || 0) + (vel * (0.35 - (i % 3) * 0.08) - (u.tilt || 0)) * (1 - Math.exp(-dt * 2.5));
       c.rotation.x = Math.sin(t * 0.3 + i) * 0.12 + u.tilt;
       c.rotation.z = Math.sin(t * 0.23 + i * 3) * 0.06 - u.tilt * 0.4;
-      const rise = local < 0.22 ? -ease(1 - local / 0.22) * 9 : local > 0.8 ? ease((local - 0.8) / 0.2) * 9 : 0;
+      // crystals stay in frame (the transition is what reveals them); scrolling only drifts them
+      const rise = (0.5 - clamp(local, -0.25, 1.25)) * 1.8;
       c.position.y = u.base.y + rise * (1 + (i % 3) * 0.25) + Math.sin(t * 0.7 + i * 2) * 0.25 - u.tilt * (1.2 + (i % 3) * 0.6);
       c.position.x = u.base.x + Math.sin(t * 0.4 + i * 5) * 0.12;
       if (CLICKABLE[i]) {

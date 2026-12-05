@@ -432,11 +432,34 @@ applyLang();
     if (!running) { running = true; cur = scrollY; requestAnimationFrame(frame); }
   }
 
+  // resting points: the middle of each crystal stage. A fast scroll stops there
+  // for a moment instead of flying past, and a slow one settles onto it.
+  const stops = () => ['create', 'archive'].map((id) => {
+    const el = document.getElementById(id);
+    return el.offsetTop + (el.offsetHeight - innerHeight) / 2;
+  });
+  let holdUntil = 0, idle = 0;
+  function step(delta) {
+    const now = performance.now();
+    if (now < holdUntil) return;
+    let next = target + delta;
+    for (const c of stops()) {
+      if ((target < c - 1 && next > c) || (target > c + 1 && next < c)) { next = c; holdUntil = now + 650; break; }
+    }
+    go(next);
+    clearTimeout(idle);
+    idle = setTimeout(settle, 260);
+  }
+  function settle() {
+    if (document.querySelector('.gen-panel.open')) return;
+    for (const c of stops()) if (Math.abs(target - c) < innerHeight * 0.6 && target !== c) return go(c, 3.5);
+  }
+
   addEventListener('wheel', (e) => {
     if (e.ctrlKey || skip(e.target)) return;
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
-    go(target + Math.max(-240, Math.min(240, e.deltaY * unit)));
+    step(Math.max(-240, Math.min(240, e.deltaY * unit)));
   }, { passive: false });
 
   // scrollbar drags, touch and anything else outside our loop: adopt the new position
@@ -447,10 +470,10 @@ applyLang();
   addEventListener('keydown', (e) => {
     if (skip(document.activeElement) || e.altKey || e.ctrlKey || e.metaKey) return;
     const h = innerHeight;
-    const step = { ArrowDown: 120, ArrowUp: -120, PageDown: h * 0.9, PageUp: -h * 0.9, ' ': e.shiftKey ? -h * 0.9 : h * 0.9 }[e.key];
+    const kstep = { ArrowDown: 120, ArrowUp: -120, PageDown: h * 0.9, PageUp: -h * 0.9, ' ': e.shiftKey ? -h * 0.9 : h * 0.9 }[e.key];
     if (e.key === 'Home') { e.preventDefault(); go(0, 4); }
     else if (e.key === 'End') { e.preventDefault(); go(max(), 4); }
-    else if (step !== undefined) { e.preventDefault(); go(target + step); }
+    else if (kstep !== undefined) { e.preventDefault(); holdUntil = 0; step(kstep); }
   });
 
   // in-page links (logo, stage dots) glide instead of jumping
