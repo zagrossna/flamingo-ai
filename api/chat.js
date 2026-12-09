@@ -70,7 +70,7 @@ function parseEvent(data) {
   const c = j.candidates?.[0];
   const text = (c?.content?.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('');
   const blocked = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'RECITATION'].includes(c?.finishReason);
-  return { text, blocked };
+  return { text, blocked, finish: c?.finishReason, usage: j.usageMetadata, model: j.modelVersion };
 }
 
 export default async function handler(req, res) {
@@ -89,7 +89,8 @@ export default async function handler(req, res) {
   }
   if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(res, 400, 'no_message');
 
-  let wrote = false, blocked = false;
+  let wrote = false, blocked = false, last = null;
+  const debug = String(req.url || '').includes('debug=1'); // TEMP
   try {
     const r = await fetch(ENDPOINT(MODEL), {
       method: 'POST',
@@ -122,6 +123,7 @@ export default async function handler(req, res) {
         let part;
         try { part = parseEvent(data); } catch { console.error('chat: unreadable event', data.slice(0, 200)); continue; }
         if (part.blocked) blocked = true;
+        if (part.finish) last = part; // TEMP debug
         if (part.text) {
           if (!wrote) {
             res.statusCode = 200;
@@ -134,6 +136,10 @@ export default async function handler(req, res) {
       }
     }
     if (!wrote) return fail(res, blocked ? 422 : 502, blocked ? 'refused' : 'empty');
+    if (debug) res.write('
+
+[DEBUG] ' + JSON.stringify(last));
+    console.log('chat: finish', JSON.stringify(last)); // TEMP
     res.end();
   } catch (error) {
     console.error('chat: failed', error);
