@@ -1,11 +1,11 @@
-// Vercel serverless function: the site's chat assistant, powered by Claude.
+// Vercel serverless function: the site's chat assistant, powered by Google Gemini.
 //   POST /api/chat  { messages: [{ role: 'user' | 'assistant', content: string }, ...] }
 //   -> streams the reply back as plain UTF-8 text
-// Needs ANTHROPIC_API_KEY in Vercel → Project → Settings → Environment Variables.
-// The key stays on the server; the browser only ever talks to this function.
-import Anthropic from '@anthropic-ai/sdk';
+// Needs GEMINI_API_KEY in Vercel → Project → Settings → Environment Variables
+// (optional GEMINI_MODEL to pick another model). The key stays on the server.
 
-const MODEL = 'claude-opus-5-5';
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+const ENDPOINT = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
 
 const SYSTEM = `You are Flamingo, the assistant on the Flamingo AI website, a class project that turns text prompts into images.
 
@@ -58,9 +58,20 @@ function fail(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
+// pull the text out of one SSE event; returns { text, blocked }
+function parseEvent(data) {
+  const j = JSON.parse(data);
+  if (j.promptFeedback?.blockReason) return { text: '', blocked: true };
+  const c = j.candidates?.[0];
+  const text = (c?.content?.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('');
+  const blocked = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'RECITATION'].includes(c?.finishReason);
+  return { text, blocked };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return fail(res, 405, 'method_not_allowed');
-  if (!process.env.ANTHROPIC_API_KEY) return fail(res, 503, 'not_configured');
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return fail(res, 503, 'not_configured');
 
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
   if (limited(ip)) return fail(res, 429, 'slow_down');
@@ -73,41 +84,53 @@ export default async function handler(req, res) {
   }
   if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(res, 400, 'no_message');
 
-  const client = new Anthropic();
-  let wrote = false;
+  let wrote = false, blocked = false;
   try {
-    const stream = client.beta.messages.stream({
-      model: MODEL,
-      max_tokens: 2000, // replies are meant to be short; this also caps cost per message on a public site
-      output_config: { effort: 'low' }, // chat and prompt tips don't need deep reasoning
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default', // if a safety classifier declines, Anthropic retries on its recommended model
-      system: SYSTEM,
-      messages,
+    const r = await fetch(ENDPOINT(MODEL), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        generationConfig: { maxOutputTokens: 1500 }, // replies are meant to be short; also caps cost per message
+      }),
     });
+    if (!r.ok) {
+      console.error('chat: Gemini error', r.status, (await r.text()).slice(0, 500));
+      return fail(res, r.status === 429 ? 429 : 502, r.status === 429 ? 'busy' : 'upstream_error');
+    }
 
-    for await (const event of stream) {
-      if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-        if (!wrote) {
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-          res.setHeader('Cache-Control', 'no-store');
-          wrote = true;
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      let cut;
+      while ((cut = buf.indexOf('\n\n')) >= 0) {
+        const event = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const data = event.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+        if (!data) continue;
+        const part = parseEvent(data);
+        if (part.blocked) blocked = true;
+        if (part.text) {
+          if (!wrote) {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            wrote = true;
+          }
+          res.write(part.text);
         }
-        res.write(event.delta.text);
       }
     }
-    const final = await stream.finalMessage();
-    if (final.stop_reason === 'refusal' && !wrote) return fail(res, 422, 'refused');
-    if (!wrote) return fail(res, 502, 'empty');
+    if (!wrote) return fail(res, blocked ? 422 : 502, blocked ? 'refused' : 'empty');
     res.end();
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) console.error('chat: invalid ANTHROPIC_API_KEY');
-    else if (error instanceof Anthropic.RateLimitError) console.error('chat: rate limited');
-    else if (error instanceof Anthropic.APIError) console.error('chat: API error', error.status, error.message);
-    else console.error('chat: failed', error);
+    console.error('chat: failed', error);
     if (wrote) return res.end();
-    const status = error instanceof Anthropic.RateLimitError ? 429 : 502;
-    return fail(res, status, status === 429 ? 'busy' : 'upstream_error');
+    return fail(res, 502, 'upstream_error');
   }
 }
