@@ -136,9 +136,7 @@ export default async function handler(req, res) {
       }
     }
     if (!wrote) return fail(res, blocked ? 422 : 502, blocked ? 'refused' : 'empty');
-    if (debug) res.write('
-
-[DEBUG] ' + JSON.stringify(last));
+    if (debug) res.write(' [DEBUG] ' + JSON.stringify(last));
     console.log('chat: finish', JSON.stringify(last)); // TEMP
     res.end();
   } catch (error) {
