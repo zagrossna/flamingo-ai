@@ -26,6 +26,9 @@ const I18N = {
     lblArchive: 'ARCHIVE_02<br>YOUR IMAGES', lblOpen: '▸ CLICK TO OPEN',
     s_natural: 'natural', s_ice: 'frozen', s_neon: 'neon', s_anime: 'anime',
     m_fast: '720', m_hq: '1080', ctrlEnter: 'Ctrl + Enter',
+    chatBtn: 'Ask Flamingo', chatSub: 'assistant · prompt ideas & help', chatPh: 'Ask anything, or describe an image idea...',
+    chatHello: 'Hi! I can explain how the site works or help you write a better image prompt. What would you like to make?',
+    chatErr: 'The assistant is not available right now. Please try again in a moment.', chatBusy: 'Too many messages. Wait a few minutes and try again.', chatOff: 'The chat assistant is not set up yet.', chatUse: 'Use this prompt',
     instagram: 'Instagram', facebook: 'Facebook', x: 'X / Twitter', youtube: 'YouTube',
   },
   fa: {
@@ -49,6 +52,9 @@ const I18N = {
     lblArchive: 'آرشیو<br>عکس‌های تو', lblOpen: '▸ برای باز کردن کلیک کن',
     s_natural: 'طبیعی', s_ice: 'یخی', s_neon: 'نئون', s_anime: 'انیمه',
     m_fast: '720', m_hq: '1080', ctrlEnter: 'Ctrl + Enter',
+    chatBtn: 'از فلامینگو بپرس', chatSub: 'دستیار · ایده‌ی پرامپت و راهنما', chatPh: 'هر سؤالی داری بپرس، یا ایده‌ی تصویرت را بنویس...',
+    chatHello: 'سلام! می‌توانم بگویم سایت چطور کار می‌کند یا کمکت کنم پرامپت بهتری برای تصویرت بنویسی. چه چیزی می‌خواهی بسازی؟',
+    chatErr: 'دستیار الان در دسترس نیست. کمی بعد دوباره امتحان کن.', chatBusy: 'پیام‌ها زیاد شد. چند دقیقه صبر کن و دوباره بفرست.', chatOff: 'دستیار گفتگو هنوز راه‌اندازی نشده.', chatUse: 'استفاده از این پرامپت',
     instagram: 'اینستاگرام', facebook: 'فیسبوک', x: 'ایکس / توییتر', youtube: 'یوتیوب',
   },
 };
@@ -360,7 +366,7 @@ const step = (d) => { car = (car + d + SOCIALS.length) % SOCIALS.length; renderC
 $('car-prev').onclick = () => step(-1);
 $('car-next').onclick = () => step(1);
 document.addEventListener('keydown', (e) => {
-  if (document.body.dataset.stage !== '4') return;
+  if (document.body.dataset.stage !== '4' || e.target.closest?.('textarea, input')) return;
   if (e.key === 'ArrowLeft') step(-1);
   if (e.key === 'ArrowRight') step(1);
 });
@@ -391,7 +397,7 @@ applyLang();
   let target = scrollY, cur = scrollY, running = false, last = 0, ease = 7, touching = false, touchIdle = 0;
   const max = () => root.scrollHeight - innerHeight;
   const clampY = (y) => Math.max(0, Math.min(max(), y));
-  const skip = (el) => el && el.closest && el.closest('.gen-panel.open, #lightbox:not(.hidden), textarea, input');
+  const skip = (el) => el && el.closest && el.closest('.gen-panel.open, .chat-panel.open, #lightbox:not(.hidden), textarea, input');
 
   function frame(now) {
     if (touching) { running = false; last = 0; return; } // a finger always wins over the glide
@@ -471,3 +477,123 @@ applyLang();
     go(el.offsetTop, 3.5);
   });
 })();
+
+// ---------- chat assistant (Claude, via /api/chat) ----------
+{
+  const chat = $('chat');
+  const log = $('chat-log');
+  const input = $('chat-input');
+  const form = $('chat-form');
+  const sendBtn = form.querySelector('button');
+  let history = [];
+  try { history = JSON.parse(sessionStorage.getItem('flamingo-chat') || '[]'); } catch {}
+  let busy = false;
+
+  const save = () => { try { sessionStorage.setItem('flamingo-chat', JSON.stringify(history.slice(-30))); } catch {} };
+
+  // an English prompt the assistant puts on its own line gets a "use this prompt" button
+  function promptLines(text) {
+    return text.split('\n').map((l) => l.trim().replace(/^["“”'`]+|["“”'`]+$/g, ''))
+      .filter((l) => l.length > 25 && l.split(' ').length >= 5 && !/[\u0600-\u06FF]/.test(l) && /,/.test(l));
+  }
+  function bubble(role, text) {
+    const el = document.createElement('div');
+    el.className = 'msg ' + role;
+    el.dir = 'auto';
+    el.textContent = text;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function addUse(el, text) {
+    for (const p of promptLines(text).slice(0, 2)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'use-prompt';
+      b.textContent = '↳ ' + T('chatUse');
+      b.title = p;
+      b.onclick = () => {
+        promptEl.value = p;
+        closeChat();
+        const c = $('create');
+        scrollTo({ top: c.offsetTop + (c.offsetHeight - innerHeight) / 2, behavior: 'smooth' });
+        setTimeout(() => openPanel('create'), 900);
+      };
+      el.appendChild(b);
+    }
+  }
+  function render() {
+    log.innerHTML = '';
+    bubble('assistant', T('chatHello'));
+    history.forEach((m) => { const el = bubble(m.role, m.content); if (m.role === 'assistant') addUse(el, m.content); });
+  }
+  function openChat() {
+    chat.classList.add('open');
+    document.body.classList.add('chat-open');
+    render();
+    setTimeout(() => input.focus({ preventScroll: true }), 250);
+  }
+  function closeChat() {
+    chat.classList.remove('open');
+    document.body.classList.remove('chat-open');
+  }
+  $('chat-toggle').onclick = () => (chat.classList.contains('open') ? closeChat() : openChat());
+  chat.querySelector('.chat-close').onclick = closeChat;
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && chat.classList.contains('open') && closeChat());
+  langHooks.push(() => {
+    input.placeholder = T('chatPh');
+    if (chat.classList.contains('open')) render();
+  });
+
+  input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    input.value = '';
+    input.style.height = 'auto';
+    history.push({ role: 'user', content: text.slice(0, 4000) });
+    bubble('user', text);
+    const out = bubble('assistant typing', '');
+    let reply = '';
+    try {
+      const r = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history }),
+      });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.error === 'not_configured' ? 'chatOff' : r.status === 429 ? 'chatBusy' : 'chatErr');
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        reply += dec.decode(value, { stream: true });
+        out.classList.remove('typing');
+        out.textContent = reply;
+        log.scrollTop = log.scrollHeight;
+      }
+      if (!reply.trim()) throw new Error('chatErr');
+      history.push({ role: 'assistant', content: reply });
+      addUse(out, reply);
+      sound.chime();
+    } catch (err) {
+      history.pop(); // drop the unanswered question so the conversation stays valid
+      out.classList.remove('typing');
+      out.classList.add('error');
+      out.textContent = T(I18N.en[err.message] ? err.message : 'chatErr');
+    } finally {
+      save();
+      busy = false;
+      sendBtn.disabled = false;
+      input.focus({ preventScroll: true });
+    }
+  });
+}

@@ -138,6 +138,23 @@
     <button id="car-next" aria-label="next">→</button>
   </div>
 
+  <!-- chat assistant -->
+  <button id="chat-toggle" class="chat-toggle" aria-label="chat">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5.5h16v10H9l-5 4z" stroke-linejoin="round"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01" stroke-width="2.4" stroke-linecap="round"/></svg>
+    <span data-i18n="chatBtn">Ask Flamingo</span>
+  </button>
+  <section id="chat" class="chat-panel" role="dialog" aria-label="chat">
+    <header class="chat-head">
+      <div><b>Flamingo</b><small data-i18n="chatSub">assistant · prompt ideas & help</small></div>
+      <button class="chat-close" aria-label="close">✕</button>
+    </header>
+    <div class="chat-log" id="chat-log" aria-live="polite"></div>
+    <form class="chat-form" id="chat-form">
+      <textarea id="chat-input" rows="1" dir="auto" data-i18n-ph="chatPh" placeholder="Ask anything, or describe an image idea..."></textarea>
+      <button type="submit" aria-label="send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12l16-8-6 16-2.5-6.5z" stroke-linejoin="round"/></svg></button>
+    </form>
+  </section>
+
   <div id="lightbox" class="hidden"><img alt="" /><p dir="ltr"></p></div>
 
   <script type="module" src="/src/main.js"></script>

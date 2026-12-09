@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import handler from './api/image.js';
+import chatHandler from './api/chat.js';
 
 // In dev, serve /api/image with the same handler Vercel uses in production.
 export default defineConfig(({ mode }) => {
@@ -15,6 +16,7 @@ export default defineConfig(({ mode }) => {
             req.url = '/api/image' + req.url;
             handler(req, res);
           });
+          server.middlewares.use('/api/chat', (req, res) => chatHandler(req, res));
         },
       },
     ],
