@@ -1,11 +1,11 @@
 // Vercel serverless function: the site's chat assistant, powered by Google Gemini.
 //   POST /api/chat  { messages: [{ role: 'user' | 'assistant', content: string }, ...] }
-//   -> streams the reply back as plain UTF-8 text
+//   -> the reply as plain UTF-8 text
 // Needs GEMINI_API_KEY in Vercel → Project → Settings → Environment Variables
 // (optional GEMINI_MODEL to pick another model). The key stays on the server.
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-const ENDPOINT = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+const ENDPOINT = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 const SYSTEM = `You are Flamingo, the assistant on the Flamingo AI website, a class project that turns text prompts into images.
 
@@ -63,14 +63,28 @@ function fail(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
-// pull the text out of one SSE event; returns { text, blocked }
-function parseEvent(data) {
-  const j = JSON.parse(data);
-  if (j.promptFeedback?.blockReason) return { text: '', blocked: true };
+// one call to Gemini; returns { text, blocked, complete }
+async function ask(key, messages) {
+  const r = await fetch(ENDPOINT(MODEL), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      generationConfig: { maxOutputTokens: 3000 }, // replies are meant to be short; also caps cost per message
+    }),
+  });
+  if (!r.ok) {
+    const err = new Error(`Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    err.status = r.status;
+    throw err;
+  }
+  const j = await r.json();
+  if (j.promptFeedback?.blockReason) return { text: '', blocked: true, complete: true };
   const c = j.candidates?.[0];
-  const text = (c?.content?.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('');
+  const text = (c?.content?.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('').trim();
   const blocked = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'RECITATION'].includes(c?.finishReason);
-  return { text, blocked, finish: c?.finishReason, usage: j.usageMetadata, model: j.modelVersion };
+  return { text, blocked, complete: c?.finishReason === 'STOP' };
 }
 
 export default async function handler(req, res) {
@@ -89,59 +103,26 @@ export default async function handler(req, res) {
   }
   if (!messages.length || messages[messages.length - 1].role !== 'user') return fail(res, 400, 'no_message');
 
-  let wrote = false, blocked = false, last = null;
-  const debug = String(req.url || '').includes('debug=1'); // TEMP
-  try {
-    const r = await fetch(ENDPOINT(MODEL), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: 3000 }, // replies are meant to be short; also caps cost per message
-      }),
-    });
-    if (!r.ok) {
-      console.error('chat: Gemini error', r.status, (await r.text()).slice(0, 500));
-      return fail(res, r.status === 429 ? 429 : 502, r.status === 429 ? 'busy' : 'upstream_error');
+  // Gemini sometimes returns a reply cut short; keep the best answer and try again (3 tries)
+  let best = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const out = await ask(key, messages);
+      if (out.blocked) return fail(res, 422, 'refused');
+      if (out.text && (!best || out.text.length > best.length)) best = out.text;
+      if (out.complete && out.text) { best = out.text; break; }
+      console.error('chat: incomplete reply, attempt', attempt);
+    } catch (error) {
+      console.error('chat: failed', error.message);
+      if (error.status === 429) return fail(res, 429, 'busy');
+      if (error.status && error.status < 500) break; // bad key or request: retrying won't help
     }
-
-    const reader = r.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      // events end with a blank line; Gemini uses \r\n, which can be split across network chunks
-      let m;
-      while ((m = /\r?\n\r?\n/.exec(buf))) {
-        const event = buf.slice(0, m.index);
-        buf = buf.slice(m.index + m[0].length);
-        const data = event.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
-        if (!data) continue;
-        let part;
-        try { part = parseEvent(data); } catch { console.error('chat: unreadable event', data.slice(0, 200)); continue; }
-        if (part.blocked) blocked = true;
-        if (part.finish) last = part; // TEMP debug
-        if (part.text) {
-          if (!wrote) {
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-            res.setHeader('Cache-Control', 'no-store');
-            wrote = true;
-          }
-          res.write(part.text);
-        }
-      }
-    }
-    if (!wrote) return fail(res, blocked ? 422 : 502, blocked ? 'refused' : 'empty');
-    if (debug) res.write(' [DEBUG] ' + JSON.stringify(last));
-    console.log('chat: finish', JSON.stringify(last)); // TEMP
-    res.end();
-  } catch (error) {
-    console.error('chat: failed', error);
-    if (wrote) return res.end();
-    return fail(res, 502, 'upstream_error');
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 400 * attempt));
   }
+  if (!best) return fail(res, 502, 'upstream_error');
+
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(best);
 }
