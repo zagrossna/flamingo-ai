@@ -97,7 +97,7 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM }] },
         contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: 1500 }, // replies are meant to be short; also caps cost per message
+        generationConfig: { maxOutputTokens: 3000 }, // replies are meant to be short; also caps cost per message
       }),
     });
     if (!r.ok) {
@@ -111,14 +111,16 @@ export default async function handler(req, res) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-      let cut;
-      while ((cut = buf.indexOf('\n\n')) >= 0) {
-        const event = buf.slice(0, cut);
-        buf = buf.slice(cut + 2);
-        const data = event.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+      buf += dec.decode(value, { stream: true });
+      // events end with a blank line; Gemini uses \r\n, which can be split across network chunks
+      let m;
+      while ((m = /\r?\n\r?\n/.exec(buf))) {
+        const event = buf.slice(0, m.index);
+        buf = buf.slice(m.index + m[0].length);
+        const data = event.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
         if (!data) continue;
-        const part = parseEvent(data);
+        let part;
+        try { part = parseEvent(data); } catch { console.error('chat: unreadable event', data.slice(0, 200)); continue; }
         if (part.blocked) blocked = true;
         if (part.text) {
           if (!wrote) {
