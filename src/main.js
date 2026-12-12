@@ -491,10 +491,14 @@ applyLang();
 
   const save = () => { try { sessionStorage.setItem('flamingo-chat', JSON.stringify(history.slice(-30))); } catch {} };
 
-  // an English prompt the assistant puts on its own line gets a "use this prompt" button
+  // the assistant marks every prompt it suggests with a "Prompt:" line (see api/chat.js);
+  // only those lines get a button, so ordinary sentences never do
   function promptLines(text) {
-    return text.split('\n').map((l) => l.trim().replace(/^["“”'`]+|["“”'`]+$/g, ''))
-      .filter((l) => l.length > 25 && l.split(' ').length >= 5 && !/[\u0600-\u06FF]/.test(l) && /,/.test(l));
+    return text.split('\n')
+      .map((l) => l.trim().replace(/^[*_\s-]+/, '').match(/^prompt\s*[:：]\s*(.+)$/i))
+      .filter(Boolean)
+      .map((m) => m[1].replace(/[*_]+/g, '').trim().replace(/^["“”'`]+|["“”'`]+$/g, '').trim())
+      .filter((p) => p.length > 3 && !/[؀-ۿ]/.test(p));
   }
   function bubble(role, text) {
     const el = document.createElement('div');

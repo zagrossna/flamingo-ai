@@ -15,14 +15,45 @@ const run = (id, token, model, body) => fetch(`https://api.cloudflare.com/client
 });
 
 // FLUX only understands English: Persian (or any Arabic-script) prompts are translated
-// first with Cloudflare's own translator. Latin-script styles appended by the UI
-// (", cinematic, ...") are kept as they are. If translation fails, the original is used.
+// first. Gemini (the chat's key) translates when it is set up, because Cloudflare's m2m100
+// gets common words wrong (it turned «روباه», fox, into "dwarf"); m2m100 is the fallback.
+// Latin-script styles appended by the UI (", cinematic, ...") are kept as they are.
+// If every translation fails, the original is used.
 const NON_LATIN = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
+async function geminiTranslate(text) {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    signal: AbortSignal.timeout(12000),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: 'You translate image-generation prompts from Persian into English. Translate faithfully: keep every subject, animal, object, color, place, light and mood exactly as written, add nothing and drop nothing. Reply with the English prompt only, on one line, with no quotes or notes.' }] },
+      contents: [{ role: 'user', parts: [{ text }] }],
+      generationConfig: { temperature: 0, maxOutputTokens: 400 },
+    }),
+  });
+  if (!r.ok) throw new Error(`gemini ${r.status}`);
+  const j = await r.json();
+  const c = j.candidates?.[0];
+  const out = (c?.content?.parts || []).map((p) => (p.thought ? '' : p.text || '')).join('').trim();
+  // usable only if finished, not empty and in Latin script
+  return c?.finishReason === 'STOP' && out && !NON_LATIN.test(out) ? out.replace(/^["“]|["”]$/g, '').trim() : null;
+}
+
 async function toEnglish(id, token, prompt) {
   if (!NON_LATIN.test(prompt)) return prompt;
   const cut = prompt.search(/,\s*[A-Za-z]/);
   const head = cut > 0 ? prompt.slice(0, cut) : prompt;
   const tail = cut > 0 ? prompt.slice(cut) : '';
+  try {
+    const out = await geminiTranslate(head);
+    if (out) return out + tail;
+  } catch (e) {
+    console.error('gemini translate failed, using m2m100', e.message);
+  }
   try {
     const r = await run(id, token, '@cf/meta/m2m100-1.2b', { text: head, source_lang: 'fa', target_lang: 'en' });
     const j = await r.json();
